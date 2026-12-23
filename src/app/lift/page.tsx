@@ -93,6 +93,7 @@ export default function LiftPage() {
   }
 
   async function deleteTemplate(id: string) {
+    if (!window.confirm("Delete this workout template?")) return;
     await fetch(`/api/templates?id=${id}`, { method: "DELETE" });
     load();
   }

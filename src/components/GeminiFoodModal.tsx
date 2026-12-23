@@ -272,8 +272,8 @@ export function GeminiFoodModal({
             />
             <button
               type="submit"
-              disabled={loading}
-              className="w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5"
+              disabled={loading || aiConfigured === false}
+              className="w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"
               style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
             >
               <Sparkles size={14} /> {loading ? "Analyzing..." : "Estimate Nutrients"}
@@ -287,7 +287,9 @@ export function GeminiFoodModal({
               Snap or upload a photo of a nutrition label. Gemini converts values to per 100g for you to review.
             </p>
             <label
-              className="w-full py-6 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-2 cursor-pointer text-xs font-semibold"
+              className={`w-full py-6 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-2 text-xs font-semibold ${
+                aiConfigured === false ? "opacity-40 cursor-not-allowed" : "cursor-pointer"
+              }`}
               style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
             >
               <Camera size={22} />
@@ -297,7 +299,7 @@ export function GeminiFoodModal({
                 accept="image/*"
                 capture="environment"
                 className="hidden"
-                disabled={loading}
+                disabled={loading || aiConfigured === false}
                 onChange={(e) => handlePhotoUpload(e.target.files?.[0], "label")}
               />
             </label>
@@ -317,7 +319,9 @@ export function GeminiFoodModal({
               className="w-full rounded-xl px-3 py-2 text-xs"
             />
             <label
-              className="w-full py-6 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-2 cursor-pointer text-xs font-semibold"
+              className={`w-full py-6 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-2 text-xs font-semibold ${
+                aiConfigured === false ? "opacity-40 cursor-not-allowed" : "cursor-pointer"
+              }`}
               style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
             >
               <Utensils size={22} />
@@ -327,7 +331,7 @@ export function GeminiFoodModal({
                 accept="image/*"
                 capture="environment"
                 className="hidden"
-                disabled={loading}
+                disabled={loading || aiConfigured === false}
                 onChange={(e) => handlePhotoUpload(e.target.files?.[0], "meal")}
               />
             </label>

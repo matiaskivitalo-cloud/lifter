@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeftRight, Check, Plus, Timer, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Check, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { calculateEstimated1RM } from "@/lib/analytics";
 
@@ -54,10 +54,6 @@ export default function LiveWorkoutPage() {
   >(null);
   const [pickerQuery, setPickerQuery] = useState("");
 
-  // Built-in rest timer
-  const [restSeconds, setRestSeconds] = useState<number>(0);
-  const [restDefault, setRestDefault] = useState<number>(90);
-
   const load = useCallback(async () => {
     const [wRes, eRes] = await Promise.all([
       fetch(`/api/workouts/${params.id}`),
@@ -76,14 +72,6 @@ export default function LiveWorkoutPage() {
   useEffect(() => {
     load();
   }, [load]);
-
-  useEffect(() => {
-    if (restSeconds <= 0) return;
-    const t = setInterval(() => {
-      setRestSeconds((s) => (s > 1 ? s - 1 : 0));
-    }, 1000);
-    return () => clearInterval(t);
-  }, [restSeconds]);
 
   async function patchWorkout(payload: Record<string, unknown>) {
     const res = await fetch(`/api/workouts/${params.id}`, {
@@ -152,9 +140,6 @@ export default function LiveWorkoutPage() {
       return a.name.localeCompare(b.name);
     });
 
-  const restMins = Math.floor(restSeconds / 60);
-  const restRem = String(restSeconds % 60).padStart(2, "0");
-
   return (
     <AppShell
       title={session.name}
@@ -171,59 +156,6 @@ export default function LiveWorkoutPage() {
         ) : undefined
       }
     >
-      {/* Rest Timer Bar (active during live sessions) */}
-      {!isCompleted && (
-        <section className="bento-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2">
-            <Timer size={15} />
-            {restSeconds > 0 ? (
-              <span className="font-mono font-bold text-sm" style={{ color: "var(--status-ok)" }}>
-                Rest {restMins}:{restRem}
-              </span>
-            ) : (
-              <span style={{ color: "var(--muted)" }}>Rest timer</span>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            {restSeconds > 0 ? (
-              <>
-                <button
-                  onClick={() => setRestSeconds((s) => s + 15)}
-                  className="px-2.5 min-h-[34px] rounded-lg surface-pill font-mono font-semibold"
-                >
-                  +15s
-                </button>
-                <button
-                  onClick={() => setRestSeconds(0)}
-                  className="px-2.5 min-h-[34px] rounded-lg surface-pill font-semibold"
-                  style={{ color: "var(--muted)" }}
-                >
-                  Stop
-                </button>
-              </>
-            ) : (
-              [60, 90, 120].map((sec) => (
-                <button
-                  key={sec}
-                  onClick={() => {
-                    setRestDefault(sec);
-                    setRestSeconds(sec);
-                  }}
-                  className="px-2.5 min-h-[34px] rounded-lg surface-pill font-mono font-semibold"
-                  style={
-                    restDefault === sec
-                      ? { borderColor: "var(--primary)", color: "var(--text)" }
-                      : { color: "var(--muted)" }
-                  }
-                >
-                  {sec}s
-                </button>
-              ))
-            )}
-          </div>
-        </section>
-      )}
-
       {session.exercises.map((se) => {
         const prevSets = previousMap[se.exerciseId] || [];
         const best1rm = se.sets.reduce((max, st) => {
@@ -318,6 +250,7 @@ export default function LiveWorkoutPage() {
                       {prev ? `${prev.weightKg}×${prev.reps}` : "—"}
                     </span>
                     <input
+                      key={`kg-${st.id}-${se.exerciseId}-${st.weightKg}`}
                       type="number"
                       step="0.5"
                       defaultValue={st.weightKg > 0 ? st.weightKg : ""}
@@ -334,6 +267,7 @@ export default function LiveWorkoutPage() {
                       className="col-span-3 min-h-[42px] rounded-xl text-center font-mono text-sm"
                     />
                     <input
+                      key={`reps-${st.id}-${se.exerciseId}-${st.reps}`}
                       type="number"
                       step="1"
                       defaultValue={st.reps > 0 ? st.reps : ""}
@@ -354,15 +288,11 @@ export default function LiveWorkoutPage() {
                         disabled={isCompleted}
                         aria-label={`Mark set ${st.setNumber} done`}
                         onClick={async () => {
-                          const nextDone = !st.isCompleted;
                           await patchWorkout({
                             action: "update_set",
                             setId: st.id,
-                            isCompleted: nextDone,
+                            isCompleted: !st.isCompleted,
                           });
-                          if (nextDone && !isCompleted) {
-                            setRestSeconds(restDefault);
-                          }
                         }}
                         className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0"
                         style={
@@ -427,7 +357,7 @@ export default function LiveWorkoutPage() {
               className="min-h-[44px] rounded-xl text-xs font-bold"
               style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
             >
-              Finish Workout
+              Finish
             </button>
           </div>
           <button

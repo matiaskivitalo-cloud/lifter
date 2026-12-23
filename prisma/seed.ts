@@ -459,8 +459,45 @@ async function main() {
     });
   }
 
-  // 3. Staple Foods
+  // 3. Staple Foods (includes realistic moisture/water g per 100g)
+  const SEED_WATER_G: Record<string, number> = {
+    "Chicken Breast (Raw)": 74,
+    "Atlantic Salmon (Raw)": 69,
+    "Whole Eggs": 76,
+    "Rolled Oats": 8,
+    "Whey Protein Isolate": 4,
+    "Skyr (Plain, Low Fat)": 84,
+    "Ground Beef (10% Fat, Raw)": 69,
+    "Jasmine Rice (Dry)": 12,
+    "Potatoes (Boiled, Skin On)": 77,
+    "Broccoli (Raw)": 89,
+    "Spinach (Raw)": 91,
+    "Extra Virgin Olive Oil": 0,
+    "Avocado": 73,
+    "Almonds": 4,
+    "Blueberries (Fresh/Frozen)": 84,
+    "Banana": 75,
+    "Rye Bread (Nordic Whole Grain)": 37,
+    "Cottage Cheese (Low Fat 2%)": 82,
+    "Greek Yogurt (Full Fat)": 81,
+    "Peanut Butter (Natural)": 2,
+    "Tuna (Canned in Water, Drained)": 74,
+    "Semi-Skimmed Milk (1.5%)": 88,
+    "Red Lentils (Dry)": 8,
+    "Walnuts": 4,
+    "Dark Chocolate (85%)": 1,
+    "Sweet Potato (Baked)": 76,
+    "Sardines (in Olive Oil, Drained)": 60,
+    "Coffee (Brewed Black)": 99,
+  };
+
   for (const f of SEED_FOODS) {
+    const nutrientsWithWater: NutrientMap = {
+      ...f.nutrients,
+      ...(f.nutrients.water === undefined && SEED_WATER_G[f.name] !== undefined
+        ? { water: SEED_WATER_G[f.name] }
+        : {}),
+    };
     const existing = await prisma.foodItem.findFirst({
       where: { name: f.name, source: "seed" },
     });
@@ -472,8 +509,13 @@ async function main() {
           source: "seed",
           servingSizeG: f.servingSizeG,
           servingLabel: f.servingLabel,
-          nutrientsJson: JSON.stringify(f.nutrients),
+          nutrientsJson: JSON.stringify(nutrientsWithWater),
         },
+      });
+    } else {
+      await prisma.foodItem.update({
+        where: { id: existing.id },
+        data: { nutrientsJson: JSON.stringify(nutrientsWithWater) },
       });
     }
   }

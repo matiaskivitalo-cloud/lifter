@@ -48,6 +48,7 @@ export const CEILING_NUTRIENT_KEYS = new Set<string>([
  * primarily to supplemental intake rather than whole foods.
  */
 export const UL_CONTEXT_NOTES: Record<string, string> = {
+  vitaminA: "3,000 µg/day UL applies to preformed retinol (supplements/liver), not plant beta-carotene.",
   omega3: "EFSA 5 g/day upper limit applies to supplemental EPA+DHA, not whole fish.",
   vitaminB9: "1,000 µg/day UL applies to synthetic folic acid supplements, not food folate.",
   magnesium: "Supplemental magnesium salts have lower GI tolerance than food magnesium.",

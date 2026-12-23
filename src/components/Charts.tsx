@@ -367,7 +367,16 @@ export function CalorieBarChart({
         strokeWidth="1.5"
         strokeDasharray="4 4"
       />
-      <text x={w - padRight} y={Math.max(10, goalY - 3)} fontSize="9" fill="var(--status-ok)" textAnchor="end">
+      <rect
+        x={w - padRight - 58}
+        y={Math.max(2, goalY - 14)}
+        width={58}
+        height={13}
+        rx={4}
+        fill="var(--card)"
+        fillOpacity={0.92}
+      />
+      <text x={w - padRight - 4} y={Math.max(11, goalY - 4)} fontSize="9" fontWeight="600" fill="var(--status-ok)" textAnchor="end">
         Goal {Math.round(goal)}
       </text>
       {data.length === 1 ? (

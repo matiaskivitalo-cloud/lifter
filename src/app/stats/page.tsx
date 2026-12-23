@@ -140,17 +140,24 @@ export default function StatsPage() {
       {/* Strength Progress */}
       <section className="bento-card p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-bold">Strength Progress</h2>
+          <div>
+            <h2 className="text-sm font-bold">Strength Progress</h2>
+            <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+              Estimated 1-rep max, heaviest set &amp; volume
+            </p>
+          </div>
           <select
             value={exerciseId}
             onChange={(e) => setExerciseId(e.target.value)}
             className="rounded-xl px-2.5 min-h-[36px] text-xs max-w-[180px]"
           >
-            {(data?.exercises || []).map((ex) => (
-              <option key={ex.id} value={ex.id}>
-                {ex.name}
-              </option>
-            ))}
+            {(data?.exercises || [])
+              .filter((ex) => ex.id && ex.name)
+              .map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.name}
+                </option>
+              ))}
           </select>
         </div>
 
@@ -299,7 +306,22 @@ export default function StatsPage() {
 
       {/* Adaptive TDEE vs Apple Health / Garmin Burn */}
       <section className="bento-card p-4 space-y-3">
-        <h2 className="text-sm font-bold">Adaptive TDEE &amp; Energy Balance</h2>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold">Adaptive TDEE &amp; Energy Balance</h2>
+            <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+              True daily burn estimated from intake &amp; weight trend
+            </p>
+          </div>
+          {data?.adaptiveTdee.tdee !== null && (data?.adaptiveTdee.daysAnalyzed ?? 0) < 14 && (
+            <span
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+              style={{ backgroundColor: "var(--surface)", color: "var(--status-low)" }}
+            >
+              Early estimate (&lt;14d)
+            </span>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-2.5">
           <div className="surface-pill rounded-xl p-3 space-y-0.5">
             <div className="text-[11px]" style={{ color: "var(--muted)" }}>

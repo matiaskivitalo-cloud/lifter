@@ -60,9 +60,37 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Template not found." }, { status: 404 });
       }
 
-      // Look up most recent completed sets per exercise so we can pre-fill sensible defaults
+      // Prefer sets from the most recent completed session of the SAME workout template
+      const lastSameSession = await prisma.workoutSession.findFirst({
+        where: {
+          templateId: template.id,
+          status: "completed",
+        },
+        orderBy: { completedAt: "desc" },
+        include: {
+          exercises: {
+            include: { sets: { orderBy: { setNumber: "asc" } } },
+          },
+        },
+      });
+
       const prevMap = new Map<string, Array<{ weightKg: number; reps: number }>>();
+      if (lastSameSession) {
+        for (const se of lastSameSession.exercises) {
+          const completed = se.sets.filter((s) => s.isCompleted);
+          const sourceSets = completed.length > 0 ? completed : se.sets;
+          if (sourceSets.length > 0) {
+            prevMap.set(
+              se.exerciseId,
+              sourceSets.map((s) => ({ weightKg: s.weightKg, reps: s.reps }))
+            );
+          }
+        }
+      }
+
+      // Fallback: if an exercise wasn't in the last same session, look up any completed session
       for (const te of template.exercises) {
+        if (prevMap.has(te.exerciseId)) continue;
         const lastSe = await prisma.workoutSessionExercise.findFirst({
           where: {
             exerciseId: te.exerciseId,
@@ -71,10 +99,12 @@ export async function POST(req: NextRequest) {
           orderBy: { session: { completedAt: "desc" } },
           include: { sets: { orderBy: { setNumber: "asc" } } },
         });
-        if (lastSe) {
+        if (lastSe && lastSe.sets.length > 0) {
+          const completed = lastSe.sets.filter((s) => s.isCompleted);
+          const sourceSets = completed.length > 0 ? completed : lastSe.sets;
           prevMap.set(
             te.exerciseId,
-            lastSe.sets.map((s) => ({ weightKg: s.weightKg, reps: s.reps }))
+            sourceSets.map((s) => ({ weightKg: s.weightKg, reps: s.reps }))
           );
         }
       }
@@ -87,14 +117,15 @@ export async function POST(req: NextRequest) {
           exercises: {
             create: template.exercises.map((te, idx) => {
               const prevSets = prevMap.get(te.exerciseId) || [];
+              const fallbackSet = prevSets.length > 0 ? prevSets[prevSets.length - 1] : null;
               return {
                 exerciseId: te.exerciseId,
                 sortOrder: idx,
                 sets: {
                   create: Array.from({ length: te.defaultSets }, (_, i) => ({
                     setNumber: i + 1,
-                    weightKg: prevSets[i]?.weightKg ?? 0,
-                    reps: prevSets[i]?.reps ?? 0,
+                    weightKg: prevSets[i]?.weightKg ?? fallbackSet?.weightKg ?? 0,
+                    reps: prevSets[i]?.reps ?? fallbackSet?.reps ?? 0,
                     isCompleted: false,
                   })),
                 },

@@ -44,6 +44,48 @@ const patchSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+async function findPreviousSets(
+  exerciseId: string,
+  excludeSessionId: string,
+  templateId?: string | null
+): Promise<Array<{ setNumber: number; weightKg: number; reps: number }>> {
+  if (templateId) {
+    const samePrev = await prisma.workoutSessionExercise.findFirst({
+      where: {
+        exerciseId,
+        sessionId: { not: excludeSessionId },
+        session: { status: "completed", templateId },
+      },
+      orderBy: { session: { completedAt: "desc" } },
+      include: { sets: { where: { isCompleted: true }, orderBy: { setNumber: "asc" } } },
+    });
+    if (samePrev && samePrev.sets.length > 0) {
+      return samePrev.sets.map((st) => ({
+        setNumber: st.setNumber,
+        weightKg: st.weightKg,
+        reps: st.reps,
+      }));
+    }
+  }
+
+  const prev = await prisma.workoutSessionExercise.findFirst({
+    where: {
+      exerciseId,
+      sessionId: { not: excludeSessionId },
+      session: { status: "completed" },
+    },
+    orderBy: { session: { completedAt: "desc" } },
+    include: { sets: { where: { isCompleted: true }, orderBy: { setNumber: "asc" } } },
+  });
+  return prev
+    ? prev.sets.map((st) => ({
+        setNumber: st.setNumber,
+        weightKg: st.weightKg,
+        reps: st.reps,
+      }))
+    : [];
+}
+
 async function loadSessionWithPrevious(id: string) {
   const session = await prisma.workoutSession.findUnique({
     where: { id },
@@ -61,22 +103,11 @@ async function loadSessionWithPrevious(id: string) {
 
   const previousByExercise: Record<string, Array<{ setNumber: number; weightKg: number; reps: number }>> = {};
   for (const se of session.exercises) {
-    const prev = await prisma.workoutSessionExercise.findFirst({
-      where: {
-        exerciseId: se.exerciseId,
-        sessionId: { not: session.id },
-        session: { status: "completed" },
-      },
-      orderBy: { session: { completedAt: "desc" } },
-      include: { sets: { where: { isCompleted: true }, orderBy: { setNumber: "asc" } } },
-    });
-    previousByExercise[se.exerciseId] = prev
-      ? prev.sets.map((st) => ({
-          setNumber: st.setNumber,
-          weightKg: st.weightKg,
-          reps: st.reps,
-        }))
-      : [];
+    previousByExercise[se.exerciseId] = await findPreviousSets(
+      se.exerciseId,
+      session.id,
+      session.templateId
+    );
   }
 
   return { session, previousByExercise };
@@ -157,6 +188,10 @@ export async function PATCH(
       // Mid-workout swap: updates ONLY this session row, never alters the WorkoutTemplate!
       const se = await prisma.workoutSessionExercise.findUnique({
         where: { id: p.sessionExerciseId },
+        include: {
+          session: { select: { templateId: true } },
+          sets: { orderBy: { setNumber: "asc" } },
+        },
       });
       if (!se) {
         return NextResponse.json({ error: "Session exercise not found." }, { status: 404 });
@@ -168,6 +203,21 @@ export async function PATCH(
           originalExerciseId: se.originalExerciseId ?? se.exerciseId,
         },
       });
+      // Reset sets to the NEW exercise's previous weights/reps (or 0) so old weights never carry over
+      const newPrevSets = await findPreviousSets(p.newExerciseId, id, se.session.templateId);
+      const fallbackSet = newPrevSets.length > 0 ? newPrevSets[newPrevSets.length - 1] : null;
+      await prisma.$transaction(
+        se.sets.map((st, idx) =>
+          prisma.workoutSet.update({
+            where: { id: st.id },
+            data: {
+              weightKg: newPrevSets[idx]?.weightKg ?? fallbackSet?.weightKg ?? 0,
+              reps: newPrevSets[idx]?.reps ?? fallbackSet?.reps ?? 0,
+              isCompleted: false,
+            },
+          })
+        )
+      );
     } else if (p.action === "finish") {
       await prisma.workoutSession.update({
         where: { id },

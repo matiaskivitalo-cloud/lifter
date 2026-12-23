@@ -113,6 +113,7 @@ function FoodPageInner() {
   // Create Saved Meal modal
   const [showNewSavedMeal, setShowNewSavedMeal] = useState(false);
   const [smName, setSmName] = useState("");
+  const [smSearch, setSmSearch] = useState("");
   const [smItems, setSmItems] = useState<Array<{ foodItemId: string; name: string; grams: number }>>([]);
   const [allLocalFoods, setAllLocalFoods] = useState<SearchFood[]>([]);
 
@@ -770,6 +771,9 @@ function FoodPageInner() {
       {/* RDI & RATIOS TAB */}
       {tab === "rdi" && (
         <div className="space-y-3.5">
+          <div className="text-[11px] px-1" style={{ color: "var(--muted)" }}>
+            Recommended Daily Intake (NNR 2023) &amp; Upper Limits
+          </div>
           {/* Status Legend (all 4 bands clearly documented) */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] px-1">
             <span className="flex items-center gap-1.5">
@@ -937,10 +941,30 @@ function FoodPageInner() {
       {/* SAVED MEALS TAB */}
       {tab === "saved" && (
         <div className="space-y-3">
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-2">
+            {mealGroups.length > 0 ? (
+              <label className="flex items-center gap-2 text-xs min-w-0 flex-1">
+                <span className="shrink-0" style={{ color: "var(--muted)" }}>
+                  Log into:
+                </span>
+                <select
+                  value={activeGroupId || mealGroups[0].id}
+                  onChange={(e) => setActiveGroupId(e.target.value)}
+                  className="min-h-[38px] rounded-xl px-2.5 text-xs flex-1 min-w-0"
+                >
+                  {mealGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <div />
+            )}
             <button
               onClick={() => setShowNewSavedMeal(true)}
-              className="px-3.5 min-h-[40px] rounded-xl text-xs font-bold flex items-center gap-1.5"
+              className="px-3.5 min-h-[40px] rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
               style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
             >
               <Plus size={14} /> Create Saved Meal
@@ -1416,11 +1440,17 @@ function FoodPageInner() {
                 ))}
               </div>
             )}
-            <div className="max-h-48 overflow-y-auto space-y-1 border-t pt-2" style={{ borderColor: "var(--border)" }}>
-              <div className="text-[11px] font-semibold pb-1" style={{ color: "var(--muted)" }}>
-                Tap foods to add:
-              </div>
-              {allLocalFoods.map((f) => (
+            <div className="max-h-48 overflow-y-auto space-y-1.5 border-t pt-2" style={{ borderColor: "var(--border)" }}>
+              <input
+                type="text"
+                value={smSearch}
+                onChange={(e) => setSmSearch(e.target.value)}
+                placeholder="Search foods to add..."
+                className="w-full min-h-[36px] rounded-lg px-2.5 text-xs"
+              />
+              {allLocalFoods
+                .filter((f) => f.name.toLowerCase().includes(smSearch.toLowerCase()))
+                .map((f) => (
                 <button
                   key={f.id}
                   type="button"
