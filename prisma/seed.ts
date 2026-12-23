@@ -435,59 +435,59 @@ interface SeedExercise {
 
 const SEED_EXERCISES: SeedExercise[] = [
   // Chest
-  { name: "Barbell Bench Press", primaryMuscle: "chest", secondaryMuscles: ["triceps", "shoulders"], equipment: "barbell", imageUrl: "/exercises/chest.svg" },
-  { name: "Incline Dumbbell Press", primaryMuscle: "chest", secondaryMuscles: ["shoulders", "triceps"], equipment: "dumbbell", imageUrl: "/exercises/chest.svg" },
-  { name: "Incline Barbell Press", primaryMuscle: "chest", secondaryMuscles: ["shoulders", "triceps"], equipment: "barbell", imageUrl: "/exercises/chest.svg" },
-  { name: "Cable Chest Fly", primaryMuscle: "chest", secondaryMuscles: ["shoulders"], equipment: "cable", imageUrl: "/exercises/chest.svg" },
-  { name: "Dumbbell Fly", primaryMuscle: "chest", secondaryMuscles: ["shoulders"], equipment: "dumbbell", imageUrl: "/exercises/chest.svg" },
-  { name: "Dips (Chest Lean)", primaryMuscle: "chest", secondaryMuscles: ["triceps", "shoulders"], equipment: "bodyweight", imageUrl: "/exercises/chest.svg" },
-  { name: "Push-Ups", primaryMuscle: "chest", secondaryMuscles: ["triceps", "shoulders", "abs"], equipment: "bodyweight", imageUrl: "/exercises/chest.svg" },
+  { name: "Barbell Bench Press", primaryMuscle: "chest", secondaryMuscles: ["triceps", "shoulders"], equipment: "barbell", imageUrl: "/exercises/barbell-bench-press.svg" },
+  { name: "Incline Dumbbell Press", primaryMuscle: "chest", secondaryMuscles: ["shoulders", "triceps"], equipment: "dumbbell", imageUrl: "/exercises/incline-dumbbell-press.svg" },
+  { name: "Incline Barbell Press", primaryMuscle: "chest", secondaryMuscles: ["shoulders", "triceps"], equipment: "barbell", imageUrl: "/exercises/incline-barbell-press.svg" },
+  { name: "Cable Chest Fly", primaryMuscle: "chest", secondaryMuscles: ["shoulders"], equipment: "cable", imageUrl: "/exercises/cable-chest-fly.svg" },
+  { name: "Dumbbell Fly", primaryMuscle: "chest", secondaryMuscles: ["shoulders"], equipment: "dumbbell", imageUrl: "/exercises/dumbbell-fly.svg" },
+  { name: "Dips (Chest Lean)", primaryMuscle: "chest", secondaryMuscles: ["triceps", "shoulders"], equipment: "bodyweight", imageUrl: "/exercises/dips-chest-lean.svg" },
+  { name: "Push-Ups", primaryMuscle: "chest", secondaryMuscles: ["triceps", "shoulders", "abs"], equipment: "bodyweight", imageUrl: "/exercises/push-ups.svg" },
 
   // Back
-  { name: "Pull-Ups", primaryMuscle: "back", secondaryMuscles: ["biceps", "forearms"], equipment: "bodyweight", imageUrl: "/exercises/back.svg" },
-  { name: "Lat Pulldown", primaryMuscle: "back", secondaryMuscles: ["biceps"], equipment: "cable", imageUrl: "/exercises/back.svg" },
-  { name: "Barbell Bent-Over Row", primaryMuscle: "back", secondaryMuscles: ["biceps", "traps", "forearms"], equipment: "barbell", imageUrl: "/exercises/back.svg" },
-  { name: "Seated Cable Row", primaryMuscle: "back", secondaryMuscles: ["biceps", "traps"], equipment: "cable", imageUrl: "/exercises/back.svg" },
-  { name: "Single-Arm Dumbbell Row", primaryMuscle: "back", secondaryMuscles: ["biceps", "forearms"], equipment: "dumbbell", imageUrl: "/exercises/back.svg" },
-  { name: "Chest-Supported Row", primaryMuscle: "back", secondaryMuscles: ["biceps", "traps"], equipment: "machine", imageUrl: "/exercises/back.svg" },
+  { name: "Pull-Ups", primaryMuscle: "back", secondaryMuscles: ["biceps", "forearms"], equipment: "bodyweight", imageUrl: "/exercises/pull-ups.svg" },
+  { name: "Lat Pulldown", primaryMuscle: "back", secondaryMuscles: ["biceps"], equipment: "cable", imageUrl: "/exercises/lat-pulldown.svg" },
+  { name: "Barbell Bent-Over Row", primaryMuscle: "back", secondaryMuscles: ["biceps", "traps", "forearms"], equipment: "barbell", imageUrl: "/exercises/barbell-bent-over-row.svg" },
+  { name: "Seated Cable Row", primaryMuscle: "back", secondaryMuscles: ["biceps", "traps"], equipment: "cable", imageUrl: "/exercises/seated-cable-row.svg" },
+  { name: "Single-Arm Dumbbell Row", primaryMuscle: "back", secondaryMuscles: ["biceps", "forearms"], equipment: "dumbbell", imageUrl: "/exercises/single-arm-dumbbell-row.svg" },
+  { name: "Chest-Supported Row", primaryMuscle: "back", secondaryMuscles: ["biceps", "traps"], equipment: "machine", imageUrl: "/exercises/chest-supported-row.svg" },
 
   // Shoulders & Traps
-  { name: "Overhead Barbell Press", primaryMuscle: "shoulders", secondaryMuscles: ["triceps", "traps"], equipment: "barbell", imageUrl: "/exercises/shoulders.svg" },
-  { name: "Seated Dumbbell Shoulder Press", primaryMuscle: "shoulders", secondaryMuscles: ["triceps"], equipment: "dumbbell", imageUrl: "/exercises/shoulders.svg" },
-  { name: "Dumbbell Lateral Raise", primaryMuscle: "shoulders", secondaryMuscles: ["traps"], equipment: "dumbbell", imageUrl: "/exercises/shoulders.svg" },
-  { name: "Cable Lateral Raise", primaryMuscle: "shoulders", secondaryMuscles: [], equipment: "cable", imageUrl: "/exercises/shoulders.svg" },
-  { name: "Face Pulls", primaryMuscle: "shoulders", secondaryMuscles: ["traps", "back"], equipment: "cable", imageUrl: "/exercises/shoulders.svg" },
-  { name: "Barbell Shrugs", primaryMuscle: "traps", secondaryMuscles: ["forearms"], equipment: "barbell", imageUrl: "/exercises/shoulders.svg" },
+  { name: "Overhead Barbell Press", primaryMuscle: "shoulders", secondaryMuscles: ["triceps", "traps"], equipment: "barbell", imageUrl: "/exercises/overhead-barbell-press.svg" },
+  { name: "Seated Dumbbell Shoulder Press", primaryMuscle: "shoulders", secondaryMuscles: ["triceps"], equipment: "dumbbell", imageUrl: "/exercises/seated-dumbbell-shoulder-press.svg" },
+  { name: "Dumbbell Lateral Raise", primaryMuscle: "shoulders", secondaryMuscles: ["traps"], equipment: "dumbbell", imageUrl: "/exercises/dumbbell-lateral-raise.svg" },
+  { name: "Cable Lateral Raise", primaryMuscle: "shoulders", secondaryMuscles: [], equipment: "cable", imageUrl: "/exercises/cable-lateral-raise.svg" },
+  { name: "Face Pulls", primaryMuscle: "shoulders", secondaryMuscles: ["traps", "back"], equipment: "cable", imageUrl: "/exercises/face-pulls.svg" },
+  { name: "Barbell Shrugs", primaryMuscle: "traps", secondaryMuscles: ["forearms"], equipment: "barbell", imageUrl: "/exercises/barbell-shrugs.svg" },
 
   // Arms (Biceps, Triceps, Forearms)
-  { name: "Barbell Bicep Curl", primaryMuscle: "biceps", secondaryMuscles: ["forearms"], equipment: "barbell", imageUrl: "/exercises/arms.svg" },
-  { name: "Incline Dumbbell Curl", primaryMuscle: "biceps", secondaryMuscles: [], equipment: "dumbbell", imageUrl: "/exercises/arms.svg" },
-  { name: "Hammer Curl", primaryMuscle: "biceps", secondaryMuscles: ["forearms"], equipment: "dumbbell", imageUrl: "/exercises/arms.svg" },
-  { name: "Tricep Rope Pushdown", primaryMuscle: "triceps", secondaryMuscles: [], equipment: "cable", imageUrl: "/exercises/arms.svg" },
-  { name: "Overhead Cable Tricep Extension", primaryMuscle: "triceps", secondaryMuscles: [], equipment: "cable", imageUrl: "/exercises/arms.svg" },
-  { name: "EZ-Bar Skullcrushers", primaryMuscle: "triceps", secondaryMuscles: [], equipment: "barbell", imageUrl: "/exercises/arms.svg" },
-  { name: "Wrist Curls", primaryMuscle: "forearms", secondaryMuscles: [], equipment: "dumbbell", imageUrl: "/exercises/arms.svg" },
+  { name: "Barbell Bicep Curl", primaryMuscle: "biceps", secondaryMuscles: ["forearms"], equipment: "barbell", imageUrl: "/exercises/barbell-bicep-curl.svg" },
+  { name: "Incline Dumbbell Curl", primaryMuscle: "biceps", secondaryMuscles: [], equipment: "dumbbell", imageUrl: "/exercises/incline-dumbbell-curl.svg" },
+  { name: "Hammer Curl", primaryMuscle: "biceps", secondaryMuscles: ["forearms"], equipment: "dumbbell", imageUrl: "/exercises/hammer-curl.svg" },
+  { name: "Tricep Rope Pushdown", primaryMuscle: "triceps", secondaryMuscles: [], equipment: "cable", imageUrl: "/exercises/tricep-rope-pushdown.svg" },
+  { name: "Overhead Cable Tricep Extension", primaryMuscle: "triceps", secondaryMuscles: [], equipment: "cable", imageUrl: "/exercises/overhead-cable-tricep-extension.svg" },
+  { name: "EZ-Bar Skullcrushers", primaryMuscle: "triceps", secondaryMuscles: [], equipment: "barbell", imageUrl: "/exercises/ez-bar-skullcrushers.svg" },
+  { name: "Wrist Curls", primaryMuscle: "forearms", secondaryMuscles: [], equipment: "dumbbell", imageUrl: "/exercises/wrist-curls.svg" },
 
   // Quads
-  { name: "Barbell Back Squat", primaryMuscle: "quads", secondaryMuscles: ["glutes", "hamstrings", "abs"], equipment: "barbell", imageUrl: "/exercises/quads.svg" },
-  { name: "Front Squat", primaryMuscle: "quads", secondaryMuscles: ["glutes", "abs"], equipment: "barbell", imageUrl: "/exercises/quads.svg" },
-  { name: "Leg Press", primaryMuscle: "quads", secondaryMuscles: ["glutes"], equipment: "machine", imageUrl: "/exercises/quads.svg" },
-  { name: "Bulgarian Split Squat", primaryMuscle: "quads", secondaryMuscles: ["glutes", "hamstrings"], equipment: "dumbbell", imageUrl: "/exercises/quads.svg" },
-  { name: "Leg Extension", primaryMuscle: "quads", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/quads.svg" },
+  { name: "Barbell Back Squat", primaryMuscle: "quads", secondaryMuscles: ["glutes", "hamstrings", "abs"], equipment: "barbell", imageUrl: "/exercises/barbell-back-squat.svg" },
+  { name: "Front Squat", primaryMuscle: "quads", secondaryMuscles: ["glutes", "abs"], equipment: "barbell", imageUrl: "/exercises/front-squat.svg" },
+  { name: "Leg Press", primaryMuscle: "quads", secondaryMuscles: ["glutes"], equipment: "machine", imageUrl: "/exercises/leg-press.svg" },
+  { name: "Bulgarian Split Squat", primaryMuscle: "quads", secondaryMuscles: ["glutes", "hamstrings"], equipment: "dumbbell", imageUrl: "/exercises/bulgarian-split-squat.svg" },
+  { name: "Leg Extension", primaryMuscle: "quads", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/leg-extension.svg" },
 
   // Hamstrings & Glutes
-  { name: "Conventional Deadlift", primaryMuscle: "hamstrings", secondaryMuscles: ["back", "glutes", "traps", "forearms"], equipment: "barbell", imageUrl: "/exercises/hamstrings.svg" },
-  { name: "Romanian Deadlift (RDL)", primaryMuscle: "hamstrings", secondaryMuscles: ["glutes", "back"], equipment: "barbell", imageUrl: "/exercises/hamstrings.svg" },
-  { name: "Seated Leg Curl", primaryMuscle: "hamstrings", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/hamstrings.svg" },
-  { name: "Lying Leg Curl", primaryMuscle: "hamstrings", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/hamstrings.svg" },
-  { name: "Barbell Hip Thrust", primaryMuscle: "glutes", secondaryMuscles: ["hamstrings"], equipment: "barbell", imageUrl: "/exercises/hamstrings.svg" },
+  { name: "Conventional Deadlift", primaryMuscle: "hamstrings", secondaryMuscles: ["back", "glutes", "traps", "forearms"], equipment: "barbell", imageUrl: "/exercises/conventional-deadlift.svg" },
+  { name: "Romanian Deadlift (RDL)", primaryMuscle: "hamstrings", secondaryMuscles: ["glutes", "back"], equipment: "barbell", imageUrl: "/exercises/romanian-deadlift.svg" },
+  { name: "Seated Leg Curl", primaryMuscle: "hamstrings", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/seated-leg-curl.svg" },
+  { name: "Lying Leg Curl", primaryMuscle: "hamstrings", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/lying-leg-curl.svg" },
+  { name: "Barbell Hip Thrust", primaryMuscle: "glutes", secondaryMuscles: ["hamstrings"], equipment: "barbell", imageUrl: "/exercises/barbell-hip-thrust.svg" },
 
   // Calves & Abs
-  { name: "Standing Calf Raise", primaryMuscle: "calves", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/calves.svg" },
-  { name: "Seated Calf Raise", primaryMuscle: "calves", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/calves.svg" },
-  { name: "Hanging Leg Raise", primaryMuscle: "abs", secondaryMuscles: ["forearms"], equipment: "bodyweight", imageUrl: "/exercises/abs.svg" },
-  { name: "Cable Crunch", primaryMuscle: "abs", secondaryMuscles: [], equipment: "cable", imageUrl: "/exercises/abs.svg" },
-  { name: "Plank", primaryMuscle: "abs", secondaryMuscles: ["shoulders"], equipment: "bodyweight", imageUrl: "/exercises/abs.svg" },
+  { name: "Standing Calf Raise", primaryMuscle: "calves", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/standing-calf-raise.svg" },
+  { name: "Seated Calf Raise", primaryMuscle: "calves", secondaryMuscles: [], equipment: "machine", imageUrl: "/exercises/seated-calf-raise.svg" },
+  { name: "Hanging Leg Raise", primaryMuscle: "abs", secondaryMuscles: ["forearms"], equipment: "bodyweight", imageUrl: "/exercises/hanging-leg-raise.svg" },
+  { name: "Cable Crunch", primaryMuscle: "abs", secondaryMuscles: [], equipment: "cable", imageUrl: "/exercises/cable-crunch.svg" },
+  { name: "Plank", primaryMuscle: "abs", secondaryMuscles: ["shoulders"], equipment: "bodyweight", imageUrl: "/exercises/plank.svg" },
 ];
 
 async function main() {
@@ -650,7 +650,7 @@ async function main() {
   for (const ex of SEED_EXERCISES) {
     const row = await prisma.exercise.upsert({
       where: { name: ex.name },
-      update: {},
+      update: { imageUrl: ex.imageUrl },
       create: {
         name: ex.name,
         primaryMuscle: ex.primaryMuscle,

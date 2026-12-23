@@ -7,6 +7,7 @@ import { Camera, Dumbbell, History, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { MuscleHeatmap } from "@/components/MuscleHeatmap";
 import { ALL_MUSCLES } from "@/lib/analytics";
+import { normalizeSearchText } from "@/lib/nutrients";
 
 interface Exercise {
   id: string;
@@ -50,6 +51,7 @@ export default function LiftPage() {
   const [showNewTpl, setShowNewTpl] = useState(false);
   const [tplName, setTplName] = useState("");
   const [tplDesc, setTplDesc] = useState("");
+  const [tplSearch, setTplSearch] = useState("");
   const [tplPicked, setTplPicked] = useState<Array<{ exerciseId: string; name: string; defaultSets: number }>>([]);
 
   // New Custom Exercise modal
@@ -153,10 +155,19 @@ export default function LiftPage() {
     load();
   }
 
+  const qNorm = normalizeSearchText(searchQ);
   const filteredExercises = exercises.filter((ex) => {
     if (muscleFilter && ex.primaryMuscle !== muscleFilter) return false;
-    if (searchQ && !ex.name.toLowerCase().includes(searchQ.toLowerCase())) return false;
+    if (qNorm && !normalizeSearchText(`${ex.name} ${ex.primaryMuscle} ${ex.equipment}`).includes(qNorm)) {
+      return false;
+    }
     return true;
+  });
+
+  const tplQNorm = normalizeSearchText(tplSearch);
+  const filteredTplExercises = exercises.filter((ex) => {
+    if (!tplQNorm) return true;
+    return normalizeSearchText(`${ex.name} ${ex.primaryMuscle} ${ex.equipment}`).includes(tplQNorm);
   });
 
   return (
@@ -332,20 +343,36 @@ export default function LiftPage() {
       {tab === "exercises" && (
         <div className="space-y-3">
           <div className="flex gap-2">
-            <input
-              type="text"
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Search exercises..."
-              className="flex-1 rounded-xl px-3 py-2 text-xs"
-            />
+            <div className="relative flex-1">
+              <input
+                type="text"
+                value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)}
+                placeholder="Search exercise, muscle, or equipment..."
+                className="w-full min-h-[40px] rounded-xl pl-3 pr-8 text-xs"
+              />
+              {searchQ && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQ("")}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1"
+                  style={{ color: "var(--muted)" }}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
             <button
               onClick={() => setShowNewEx(true)}
-              className="px-3 py-2 rounded-xl text-xs font-bold shrink-0"
+              className="px-3.5 min-h-[40px] rounded-xl text-xs font-bold shrink-0"
               style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
             >
               + Exercise
             </button>
+          </div>
+          <div className="text-[11px] px-0.5" style={{ color: "var(--muted)" }}>
+            Showing {filteredExercises.length} {filteredExercises.length === 1 ? "exercise" : "exercises"}
           </div>
 
           <div className="relative">
@@ -382,7 +409,7 @@ export default function LiftPage() {
                 <img
                   src={ex.imageUrl}
                   alt={ex.name}
-                  className="w-20 h-12 rounded-xl object-cover shrink-0 border"
+                  className={`w-20 h-12 rounded-xl object-cover shrink-0 border${ex.imageUrl.startsWith("/exercises/") ? " exercise-svg" : ""}`}
                   style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
                 />
                 <div className="min-w-0">
@@ -457,11 +484,15 @@ export default function LiftPage() {
               </div>
             )}
 
-            <div className="max-h-48 overflow-y-auto space-y-1 border-t pt-2" style={{ borderColor: "var(--border)" }}>
-              <div className="text-[11px] font-semibold pb-1" style={{ color: "var(--muted)" }}>
-                Tap exercises to add:
-              </div>
-              {exercises.map((ex) => (
+            <div className="max-h-48 overflow-y-auto space-y-1.5 border-t pt-2" style={{ borderColor: "var(--border)" }}>
+              <input
+                type="text"
+                value={tplSearch}
+                onChange={(e) => setTplSearch(e.target.value)}
+                placeholder="Search exercises to add..."
+                className="w-full min-h-[36px] rounded-lg px-2.5 text-xs"
+              />
+              {filteredTplExercises.map((ex) => (
                 <button
                   key={ex.id}
                   type="button"

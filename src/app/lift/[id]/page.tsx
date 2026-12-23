@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeftRight, Check, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { calculateEstimated1RM } from "@/lib/analytics";
+import { normalizeSearchText } from "@/lib/nutrients";
 
 interface Exercise {
   id: string;
@@ -124,12 +125,14 @@ export default function LiveWorkoutPage() {
   const isCompleted = session.status === "completed";
 
   // Smart swap sorting: same muscle group first, exclude currently selected exercise
+  const pickerQNorm = normalizeSearchText(pickerQuery);
   const filteredPicker = allExercises
     .filter((ex) => {
       if (pickerMode?.type === "swap" && ex.id === pickerMode.currentExerciseId) {
         return false;
       }
-      return ex.name.toLowerCase().includes(pickerQuery.toLowerCase());
+      if (!pickerQNorm) return true;
+      return normalizeSearchText(`${ex.name} ${ex.primaryMuscle} ${ex.equipment}`).includes(pickerQNorm);
     })
     .sort((a, b) => {
       if (pickerMode?.type === "swap") {
@@ -169,7 +172,7 @@ export default function LiveWorkoutPage() {
               <img
                 src={se.exercise.imageUrl}
                 alt={se.exercise.name}
-                className="w-20 h-14 rounded-xl object-cover shrink-0 border"
+                className={`w-20 h-14 rounded-xl object-cover shrink-0 border${se.exercise.imageUrl.startsWith("/exercises/") ? " exercise-svg" : ""}`}
                 style={{ borderColor: "var(--border)", backgroundColor: "var(--surface)" }}
               />
               <div className="min-w-0 flex-1">
@@ -431,7 +434,7 @@ export default function LiveWorkoutPage() {
                     <img
                       src={ex.imageUrl}
                       alt={ex.name}
-                      className="w-12 h-8 rounded-lg object-cover shrink-0"
+                      className={`w-12 h-8 rounded-lg object-cover shrink-0${ex.imageUrl.startsWith("/exercises/") ? " exercise-svg" : ""}`}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold truncate">{ex.name}</div>

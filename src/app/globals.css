@@ -103,3 +103,8 @@ input[type="number"]::-webkit-inner-spin-button {
 input[type="number"] {
   -moz-appearance: textfield;
 }
+
+/* Adapt built-in monochrome exercise SVGs to Light mode (user-uploaded photos stay untouched) */
+[data-theme="light"] img.exercise-svg {
+  filter: invert(0.92);
+}
