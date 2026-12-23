@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, Sparkles, Camera, Utensils } from "lucide-react";
 
 type Mode = "ingredient" | "label" | "meal";
@@ -54,6 +54,14 @@ export function GeminiFoodModal({
   const [error, setError] = useState("");
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>([]);
   const [saving, setSaving] = useState(false);
+  const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((d) => setAiConfigured(Boolean(d.geminiConfigured)))
+      .catch(() => setAiConfigured(null));
+  }, []);
 
   async function runIngredientLookup(e: React.FormEvent) {
     e.preventDefault();
@@ -210,6 +218,18 @@ export function GeminiFoodModal({
         </div>
 
         {/* Mode Switch */}
+        {aiConfigured === false && (
+          <div
+            className="text-xs p-3 rounded-xl border leading-relaxed"
+            style={{
+              borderColor: "var(--status-low)",
+              backgroundColor: "color-mix(in srgb, var(--status-low) 12%, var(--surface))",
+            }}
+          >
+            AI food scanning is currently turned off because no Gemini API key is set up yet. You can still use <strong>Add Food → Custom</strong> or <strong>Search Web</strong> anytime.
+          </div>
+        )}
+
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl surface-pill text-xs font-medium">
           {(
             [
