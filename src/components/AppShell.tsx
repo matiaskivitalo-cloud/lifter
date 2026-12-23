@@ -28,6 +28,7 @@ interface AppShellProps {
   rightSlot?: React.ReactNode;
   hideSettingsButton?: boolean;
   onQuickAdd?: () => void;
+  onQuickWeigh?: () => void;
   onQuickActionDone?: () => void;
   children: React.ReactNode;
 }
@@ -38,6 +39,7 @@ export function AppShell({
   rightSlot,
   hideSettingsButton = false,
   onQuickAdd,
+  onQuickWeigh,
   onQuickActionDone,
   children,
 }: AppShellProps) {
@@ -251,7 +253,11 @@ export function AppShell({
                 type="button"
                 onClick={() => {
                   setSheetOpen(false);
-                  router.push("/?weigh=1");
+                  if (onQuickWeigh) {
+                    onQuickWeigh();
+                  } else {
+                    router.push("/?weigh=1");
+                  }
                 }}
                 className="min-h-[44px] px-3 rounded-xl surface-pill flex items-center justify-center gap-2 text-xs font-semibold"
               >

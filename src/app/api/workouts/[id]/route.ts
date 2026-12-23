@@ -15,6 +15,7 @@ const patchSchema = z.discriminatedUnion("action", [
     sessionExerciseId: z.string().min(1),
     weightKg: z.number().min(0).max(1000).optional(),
     reps: z.number().int().min(0).max(500).optional(),
+    isCompleted: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("delete_set"),
@@ -41,6 +42,10 @@ const patchSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("rename"),
     name: z.string().min(1).max(80),
+  }),
+  z.object({
+    action: z.literal("update_date"),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   }),
 ]);
 
@@ -160,11 +165,30 @@ export async function PATCH(
           setNumber: (last?.setNumber ?? 0) + 1,
           weightKg: p.weightKg ?? last?.weightKg ?? 0,
           reps: p.reps ?? last?.reps ?? 0,
-          isCompleted: false,
+          isCompleted: p.isCompleted ?? false,
         },
       });
     } else if (p.action === "delete_set") {
-      await prisma.workoutSet.delete({ where: { id: p.setId } });
+      const targetSet = await prisma.workoutSet.findUnique({
+        where: { id: p.setId },
+        select: { id: true, sessionExerciseId: true },
+      });
+      if (targetSet) {
+        await prisma.workoutSet.delete({ where: { id: targetSet.id } });
+        const remaining = await prisma.workoutSet.findMany({
+          where: { sessionExerciseId: targetSet.sessionExerciseId },
+          orderBy: { setNumber: "asc" },
+          select: { id: true },
+        });
+        await prisma.$transaction(
+          remaining.map((st, idx) =>
+            prisma.workoutSet.update({
+              where: { id: st.id },
+              data: { setNumber: idx + 1 },
+            })
+          )
+        );
+      }
     } else if (p.action === "add_exercise") {
       const count = await prisma.workoutSessionExercise.count({ where: { sessionId: id } });
       await prisma.workoutSessionExercise.create({
@@ -231,6 +255,14 @@ export async function PATCH(
       await prisma.workoutSession.update({
         where: { id },
         data: { name: p.name.trim() },
+      });
+    } else if (p.action === "update_date") {
+      await prisma.workoutSession.update({
+        where: { id },
+        data: {
+          completedAt: new Date(`${p.date}T12:00:00.000Z`),
+          startedAt: new Date(`${p.date}T11:00:00.000Z`),
+        },
       });
     }
 

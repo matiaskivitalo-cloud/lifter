@@ -130,7 +130,7 @@ export function MuscleHeatmap({ volume }: { volume: Record<string, number> }) {
                     {band.label}
                   </span>
                 </span>
-                <span className="font-mono tabular-nums" style={{ color: sets > 0 ? "var(--text)" : "var(--muted)" }}>
+                <span className="tabular-nums" style={{ color: sets > 0 ? "var(--text)" : "var(--muted)" }}>
                   {sets} {sets === 1 ? "set" : "sets"}
                 </span>
               </div>

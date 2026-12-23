@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
@@ -19,14 +19,18 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { BarcodeScannerModal } from "@/components/BarcodeScannerModal";
 import { GeminiFoodModal } from "@/components/GeminiFoodModal";
+import { ModernSelect } from "@/components/ModernSelect";
 import { Toast } from "@/components/Toast";
 import {
   CATEGORY_LABELS,
+  NUTRIENT_CATALOG,
   type NutrientCategory,
   type NutrientRatioResult,
   UL_CONTEXT_NOTES,
   normalizeSearchText,
+  roundNutrient,
   shiftIsoDate,
+  sumNutrients,
   todayIsoDate,
 } from "@/lib/nutrients";
 
@@ -71,6 +75,7 @@ interface SearchFood {
 }
 
 function FoodPageInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "rdi" ? "rdi" : "meals";
   const [tab, setTab] = useState<"meals" | "rdi" | "saved">(initialTab);
@@ -82,8 +87,11 @@ function FoodPageInner() {
   const [savedMeals, setSavedMeals] = useState<Array<{ id: string; name: string; totals: Record<string, number> }>>([]);
   const [newGroupName, setNewGroupName] = useState("");
   const [activeGroupId, setActiveGroupId] = useState<string>("");
+  const [openMealGroupId, setOpenMealGroupId] = useState<string | null>(null);
+  const [mealNutrientFilter, setMealNutrientFilter] = useState<"present" | "all">("present");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
+  const [addedInModalCount, setAddedInModalCount] = useState(0);
 
   // Inline entry editing
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
@@ -158,6 +166,16 @@ function FoodPageInner() {
   useEffect(() => {
     loadData(date);
   }, [date, loadData]);
+
+  useEffect(() => {
+    if (
+      searchParams.get("quick") ||
+      searchParams.get("barcode") ||
+      searchParams.get("ai")
+    ) {
+      router.replace(initialTab === "rdi" ? "/food?tab=rdi" : "/food", { scroll: false });
+    }
+  }, [searchParams, router, initialTab]);
 
   useEffect(() => {
     if (!showAddFood) return;
@@ -248,6 +266,7 @@ function FoodPageInner() {
     if (!window.confirm(`Delete meal group "${name}" and its entries?`)) return;
     await fetch(`/api/meals?type=group&id=${id}`, { method: "DELETE" });
     if (activeGroupId === id) setActiveGroupId("");
+    if (openMealGroupId === id) setOpenMealGroupId(null);
     loadData(date);
   }
 
@@ -324,7 +343,7 @@ function FoodPageInner() {
     }
   }
 
-  async function logSelectedFood(closeAfter: boolean) {
+  async function logSelectedFood() {
     if (!selectedFood) return;
     const g = Number(grams);
     if (!Number.isFinite(g) || g <= 0) return;
@@ -368,12 +387,10 @@ function FoodPageInner() {
     });
 
     const loggedName = selectedFood.name;
+    setAddedInModalCount((c) => c + 1);
     setSelectedFood(null);
     setSearchQuery("");
-    if (closeAfter) {
-      setShowAddFood(false);
-    }
-    flash(`Logged ${g}g ${loggedName}`);
+    flash(`Added ${g}g ${loggedName}`);
     loadData(date);
   }
 
@@ -474,12 +491,33 @@ function FoodPageInner() {
   }
 
   const liveFactor = (Number(grams) || 0) / 100;
+  const openMeal = openMealGroupId
+    ? mealGroups.find((g) => g.id === openMealGroupId) ?? null
+    : null;
+  const openMealIndex = openMeal
+    ? mealGroups.findIndex((g) => g.id === openMeal.id)
+    : -1;
+  const targetByKey = new Map(nutrientStatuses.map((n) => [n.key, n]));
+  const mealGroupOptions = mealGroups.map((g) => ({
+    value: g.id,
+    label: g.name,
+    sublabel: `${g.entries.length} ${g.entries.length === 1 ? "item" : "items"} • ${Math.round(
+      g.entries.reduce((s, e) => s + (e.nutrients.calories ?? 0), 0)
+    )} kcal`,
+  }));
+  const activeMealName =
+    mealGroups.find((g) => g.id === (activeGroupId || mealGroups[0]?.id))?.name ||
+    "Meal";
 
   return (
     <AppShell
       title="Nutrition"
       subtitle={date}
-      onQuickAdd={() => setShowAddFood(true)}
+      onQuickAdd={() => {
+        setAddFoodMode("search");
+        setAddedInModalCount(0);
+        setShowAddFood(true);
+      }}
       onQuickActionDone={() => loadData(date)}
       rightSlot={
         <div className="flex items-center surface-pill rounded-full">
@@ -533,6 +571,7 @@ function FoodPageInner() {
             <button
               onClick={() => {
                 setAddFoodMode("search");
+                setAddedInModalCount(0);
                 setShowAddFood(true);
               }}
               className="bento-card min-h-[58px] py-2 flex flex-col items-center justify-center gap-1"
@@ -568,190 +607,80 @@ function FoodPageInner() {
             </div>
           )}
 
-          {mealGroups.map((group, gIdx) => {
+          {mealGroups.map((group) => {
             const groupKcal = Math.round(
               group.entries.reduce((s, e) => s + (e.nutrients.calories ?? 0), 0)
             );
+            const groupP = Math.round(
+              group.entries.reduce((s, e) => s + (e.nutrients.protein ?? 0), 0)
+            );
+            const groupC = Math.round(
+              group.entries.reduce((s, e) => s + (e.nutrients.carbs ?? 0), 0)
+            );
+            const groupF = Math.round(
+              group.entries.reduce((s, e) => s + (e.nutrients.fat ?? 0), 0)
+            );
             return (
-              <section key={group.id} className="bento-card p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  {renamingId === group.id ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        renameGroup(group.id);
-                      }}
-                      className="flex items-center gap-1.5 flex-1"
+              <div
+                key={group.id}
+                className="bento-card p-3.5 flex items-center justify-between gap-2.5 transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveGroupId(group.id);
+                    setOpenMealGroupId(group.id);
+                  }}
+                  className="min-w-0 flex-1 text-left space-y-1 active:opacity-80"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="text-sm font-bold truncate">{group.name}</h2>
+                    <span
+                      className="text-[10px] font-medium px-2 py-0.5 rounded-full surface-pill shrink-0 tabular-nums"
+                      style={{ color: "var(--muted)" }}
                     >
-                      <input
-                        value={renameText}
-                        onChange={(e) => setRenameText(e.target.value)}
-                        autoFocus
-                        className="flex-1 min-h-[38px] rounded-lg px-2.5 text-xs"
-                      />
-                      <button type="submit" className="px-2.5 min-h-[38px] rounded-lg surface-pill text-xs font-bold">
-                        Save
-                      </button>
-                    </form>
-                  ) : (
-                    <div className="flex items-center gap-2 min-w-0">
-                      <h2 className="text-sm font-bold truncate">{group.name}</h2>
-                      <span className="text-xs font-mono" style={{ color: "var(--muted)" }}>
-                        {groupKcal} kcal
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-1">
-                    {mealGroups.length > 1 && (
-                      <>
-                        <button
-                          onClick={() => reorderGroup(gIdx, -1)}
-                          disabled={gIdx === 0}
-                          aria-label="Move meal group up"
-                          className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center disabled:opacity-30"
-                        >
-                          <ArrowUp size={13} />
-                        </button>
-                        <button
-                          onClick={() => reorderGroup(gIdx, 1)}
-                          disabled={gIdx === mealGroups.length - 1}
-                          aria-label="Move meal group down"
-                          className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center disabled:opacity-30"
-                        >
-                          <ArrowDown size={13} />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      onClick={() => {
-                        setRenamingId(group.id);
-                        setRenameText(group.name);
-                      }}
-                      aria-label="Rename meal group"
-                      className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
-                    >
-                      <Edit2 size={13} />
-                    </button>
-                    <button
-                      onClick={() => deleteGroup(group.id, group.name)}
-                      aria-label="Delete meal group"
-                      className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                    <button
-                      onClick={() => {
-                        setActiveGroupId(group.id);
-                        setAddFoodMode("search");
-                        setShowAddFood(true);
-                      }}
-                      className="px-3 min-h-[36px] rounded-lg text-[11px] font-bold"
-                      style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
-                    >
-                      + Add
-                    </button>
+                      {group.entries.length === 0
+                        ? "Empty"
+                        : `${group.entries.length} ${group.entries.length === 1 ? "item" : "items"}`}
+                    </span>
                   </div>
+                  <div className="text-xs tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-semibold">{groupKcal} kcal</span>
+                    <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                      P {groupP}g • C {groupC}g • F {groupF}g
+                    </span>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveGroupId(group.id);
+                      setAddFoodMode("search");
+                      setSelectedFood(null);
+                      setAddedInModalCount(0);
+                      setShowAddFood(true);
+                    }}
+                    className="px-3 min-h-[36px] rounded-xl text-[11px] font-bold"
+                    style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                  >
+                    + Add
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveGroupId(group.id);
+                      setOpenMealGroupId(group.id);
+                    }}
+                    aria-label={`Open ${group.name} details`}
+                    className="w-9 h-9 rounded-xl surface-pill flex items-center justify-center"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
                 </div>
-
-                {group.entries.length === 0 ? (
-                  <div className="text-xs py-1" style={{ color: "var(--muted)" }}>
-                    Empty meal slot.
-                  </div>
-                ) : (
-                  <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-                    {group.entries.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                        style={{ borderColor: "var(--border)" }}
-                      >
-                        {editingEntryId === entry.id ? (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              updateEntryGrams(entry.id);
-                            }}
-                            className="flex items-center gap-2 flex-1"
-                          >
-                            <span className="font-semibold truncate flex-1">{entry.customName}</span>
-                            <input
-                              type="number"
-                              step="1"
-                              value={editingGrams}
-                              onChange={(e) => setEditingGrams(e.target.value)}
-                              autoFocus
-                              aria-label="Edit grams"
-                              className="w-20 min-h-[38px] rounded-lg px-2 text-center font-mono"
-                            />
-                            <span className="text-[11px]" style={{ color: "var(--muted)" }}>
-                              g
-                            </span>
-                            <button
-                              type="submit"
-                              className="px-3 min-h-[38px] rounded-lg text-xs font-bold"
-                              style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
-                            >
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingEntryId(null)}
-                              className="px-2 min-h-[38px] rounded-lg surface-pill"
-                              aria-label="Cancel edit"
-                            >
-                              <X size={13} />
-                            </button>
-                          </form>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingEntryId(entry.id);
-                                setEditingGrams(String(entry.grams));
-                              }}
-                              className="min-w-0 flex-1 text-left"
-                            >
-                              <div className="font-semibold truncate">{entry.customName}</div>
-                              <div className="text-[11px] font-mono" style={{ color: "var(--muted)" }}>
-                                <span className="underline decoration-dotted">{entry.grams}g</span> • P{" "}
-                                {Math.round(entry.nutrients.protein ?? 0)}g • C{" "}
-                                {Math.round(entry.nutrients.carbs ?? 0)}g • F{" "}
-                                {Math.round(entry.nutrients.fat ?? 0)}g
-                              </div>
-                            </button>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="font-mono font-semibold pr-1">
-                                {Math.round(entry.nutrients.calories ?? 0)}
-                              </span>
-                              <button
-                                onClick={() => {
-                                  setEditingEntryId(entry.id);
-                                  setEditingGrams(String(entry.grams));
-                                }}
-                                aria-label="Edit grams"
-                                className="w-9 h-9 rounded-lg surface-pill flex items-center justify-center"
-                                style={{ color: "var(--muted)" }}
-                              >
-                                <Edit2 size={14} />
-                              </button>
-                              <button
-                                onClick={() => deleteEntry(group.id, entry)}
-                                aria-label="Delete entry"
-                                className="w-9 h-9 rounded-lg surface-pill flex items-center justify-center"
-                                style={{ color: "var(--muted)" }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+              </div>
             );
           })}
 
@@ -817,7 +746,7 @@ function FoodPageInner() {
                     </div>
                   </div>
                   <div
-                    className="text-sm font-mono font-bold shrink-0"
+                    className="text-sm tabular-nums font-bold shrink-0"
                     style={{
                       color:
                         r.status === "optimal"
@@ -882,7 +811,7 @@ function FoodPageInner() {
                               </span>
                             )}
                           </span>
-                          <span className="font-mono tabular-nums text-[11px] shrink-0">
+                          <span className="tabular-nums text-[11px] shrink-0">
                             <strong>{Math.round(n.amount * 10) / 10}</strong>
                             {n.rdi > 0 ? ` / ${n.rdi}` : ""} {n.unit}{" "}
                             {n.rdi > 0 && (
@@ -904,14 +833,14 @@ function FoodPageInner() {
                         </div>
 
                         {n.key === "water" && (hydration.loggedWaterMl > 0 || hydration.foodWaterMl > 0) && (
-                          <div className="text-[10px] font-mono" style={{ color: "var(--muted)" }}>
+                          <div className="text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
                             {hydration.loggedWaterMl} ml logged water + {hydration.foodWaterMl} ml from foods/drinks
                           </div>
                         )}
 
                         {n.upperLimit !== null && (
                           <div
-                            className="text-[10px] font-mono flex justify-between"
+                            className="text-[10px] tabular-nums flex justify-between"
                             style={{
                               color:
                                 n.status === "ul_exceeded"
@@ -950,22 +879,18 @@ function FoodPageInner() {
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             {mealGroups.length > 0 ? (
-              <label className="flex items-center gap-2 text-xs min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-xs min-w-0 flex-1">
                 <span className="shrink-0" style={{ color: "var(--muted)" }}>
                   Log into:
                 </span>
-                <select
+                <ModernSelect
                   value={activeGroupId || mealGroups[0].id}
-                  onChange={(e) => setActiveGroupId(e.target.value)}
-                  className="min-h-[38px] rounded-xl px-2.5 text-xs flex-1 min-w-0"
-                >
-                  {mealGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={setActiveGroupId}
+                  options={mealGroupOptions}
+                  title="Select Meal Group"
+                  className="flex-1 min-w-0"
+                />
+              </div>
             ) : (
               <div />
             )}
@@ -989,7 +914,7 @@ function FoodPageInner() {
               <div key={m.id} className="bento-card p-3.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-sm font-bold truncate">{m.name}</div>
-                  <div className="text-xs font-mono" style={{ color: "var(--muted)" }}>
+                  <div className="text-xs tabular-nums" style={{ color: "var(--muted)" }}>
                     {Math.round(m.totals.calories ?? 0)} kcal • P {Math.round(m.totals.protein ?? 0)}g
                   </div>
                 </div>
@@ -1034,9 +959,345 @@ function FoodPageInner() {
         </div>
       )}
 
+      {/* MEAL DETAIL MODAL (Foods + Meal Nutrient Breakdown) */}
+      {openMeal && (() => {
+        const mealTotals = sumNutrients(openMeal.entries.map((e) => e.nutrients));
+        const mealKcal = Math.round(mealTotals.calories ?? 0);
+        const mealP = Math.round(mealTotals.protein ?? 0);
+        const mealC = Math.round(mealTotals.carbs ?? 0);
+        const mealF = Math.round(mealTotals.fat ?? 0);
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-3"
+            onClick={() => setOpenMealGroupId(null)}
+          >
+            <div
+              className="w-full max-w-md max-h-[90dvh] flex flex-col bento-card p-4 space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                {renamingId === openMeal.id ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      renameGroup(openMeal.id);
+                    }}
+                    className="flex items-center gap-1.5 flex-1 min-w-0"
+                  >
+                    <input
+                      value={renameText}
+                      onChange={(e) => setRenameText(e.target.value)}
+                      autoFocus
+                      className="flex-1 min-w-0 min-h-[38px] rounded-xl px-2.5 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 min-h-[38px] rounded-xl text-xs font-bold"
+                      style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                    >
+                      Save
+                    </button>
+                  </form>
+                ) : (
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base font-bold truncate">{openMeal.name}</h2>
+                    <div className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
+                      {date} • {openMeal.entries.length}{" "}
+                      {openMeal.entries.length === 1 ? "food" : "foods"}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {mealGroups.length > 1 && openMealIndex >= 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => reorderGroup(openMealIndex, -1)}
+                        disabled={openMealIndex === 0}
+                        aria-label="Move meal up"
+                        className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center disabled:opacity-30"
+                      >
+                        <ArrowUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => reorderGroup(openMealIndex, 1)}
+                        disabled={openMealIndex === mealGroups.length - 1}
+                        aria-label="Move meal down"
+                        className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center disabled:opacity-30"
+                      >
+                        <ArrowDown size={13} />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenamingId(openMeal.id);
+                      setRenameText(openMeal.name);
+                    }}
+                    aria-label="Rename meal"
+                    className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
+                  >
+                    <Edit2 size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteGroup(openMeal.id, openMeal.name)}
+                    aria-label="Delete meal"
+                    className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenMealGroupId(null)}
+                    aria-label="Close meal details"
+                    className="w-8 h-8 rounded-full surface-pill flex items-center justify-center"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable body */}
+              <div className="flex-1 overflow-y-auto space-y-3.5 pr-0.5">
+                {/* Macro summary */}
+                <div className="grid grid-cols-4 gap-1.5 text-center">
+                  {[
+                    ["Calories", `${mealKcal}`, "kcal"],
+                    ["Protein", `${mealP}`, "g"],
+                    ["Carbs", `${mealC}`, "g"],
+                    ["Fat", `${mealF}`, "g"],
+                  ].map(([label, val, unit]) => (
+                    <div key={label} className="surface-pill rounded-xl py-2 px-1">
+                      <div className="text-[10px]" style={{ color: "var(--muted)" }}>
+                        {label}
+                      </div>
+                      <div className="text-sm font-bold tabular-nums">
+                        {val}
+                        <span className="text-[10px] font-normal ml-0.5" style={{ color: "var(--muted)" }}>
+                          {unit}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveGroupId(openMeal.id);
+                    setAddFoodMode("search");
+                    setSelectedFood(null);
+                    setAddedInModalCount(0);
+                    setShowAddFood(true);
+                  }}
+                  className="w-full min-h-[42px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5"
+                  style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                >
+                  <Plus size={14} /> Add Food to {openMeal.name}
+                </button>
+
+                {/* Foods in Meal */}
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold">Foods in This Meal</div>
+                  {openMeal.entries.length === 0 ? (
+                    <div className="surface-pill rounded-xl p-4 text-center text-xs" style={{ color: "var(--muted)" }}>
+                      No foods logged in {openMeal.name} yet.
+                    </div>
+                  ) : (
+                    <div className="surface-pill rounded-xl px-3 divide-y" style={{ borderColor: "var(--border)" }}>
+                      {openMeal.entries.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          {editingEntryId === entry.id ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                updateEntryGrams(entry.id);
+                              }}
+                              className="flex items-center gap-2 flex-1"
+                            >
+                              <span className="font-semibold truncate flex-1">{entry.customName}</span>
+                              <input
+                                type="number"
+                                step="1"
+                                value={editingGrams}
+                                onChange={(e) => setEditingGrams(e.target.value)}
+                                autoFocus
+                                aria-label="Edit grams"
+                                className="w-20 min-h-[36px] rounded-lg px-2 text-center tabular-nums"
+                              />
+                              <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                                g
+                              </span>
+                              <button
+                                type="submit"
+                                className="px-3 min-h-[36px] rounded-lg text-xs font-bold"
+                                style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingEntryId(null)}
+                                className="px-2 min-h-[36px] rounded-lg surface-pill"
+                                aria-label="Cancel edit"
+                              >
+                                <X size={13} />
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingEntryId(entry.id);
+                                  setEditingGrams(String(entry.grams));
+                                }}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="font-semibold truncate">{entry.customName}</div>
+                                <div className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
+                                  <span className="underline decoration-dotted">{entry.grams}g</span> • P{" "}
+                                  {Math.round(entry.nutrients.protein ?? 0)}g • C{" "}
+                                  {Math.round(entry.nutrients.carbs ?? 0)}g • F{" "}
+                                  {Math.round(entry.nutrients.fat ?? 0)}g
+                                </div>
+                              </button>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="tabular-nums font-semibold pr-1">
+                                  {Math.round(entry.nutrients.calories ?? 0)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingEntryId(entry.id);
+                                    setEditingGrams(String(entry.grams));
+                                  }}
+                                  aria-label="Edit grams"
+                                  className="w-8 h-8 rounded-lg flex items-center justify-center border"
+                                  style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+                                >
+                                  <Edit2 size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteEntry(openMeal.id, entry)}
+                                  aria-label="Delete entry"
+                                  className="w-8 h-8 rounded-lg flex items-center justify-center border"
+                                  style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Meal Nutrients */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold">Meal Nutrients</span>
+                    <div className="flex p-0.5 rounded-lg surface-pill text-[10px] font-semibold">
+                      {(
+                        [
+                          ["present", "Present"],
+                          ["all", "All"],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setMealNutrientFilter(mode)}
+                          className="px-2.5 py-1 rounded-md transition-colors"
+                          style={
+                            mealNutrientFilter === mode
+                              ? { backgroundColor: "var(--primary)", color: "var(--on-primary)" }
+                              : { color: "var(--muted)" }
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {categoriesOrder.map((cat) => {
+                    const items = NUTRIENT_CATALOG.filter((n) => {
+                      if (n.category !== cat) return false;
+                      const amt = mealTotals[n.key] ?? 0;
+                      return mealNutrientFilter === "all" || amt > 0;
+                    });
+                    if (items.length === 0) return null;
+
+                    return (
+                      <div key={cat} className="surface-pill rounded-xl p-3 space-y-2">
+                        <div className="text-[11px] font-bold" style={{ color: "var(--muted)" }}>
+                          {CATEGORY_LABELS[cat]}
+                        </div>
+                        <div className="space-y-2">
+                          {items.map((n) => {
+                            const amount = roundNutrient(mealTotals[n.key] ?? 0);
+                            const target = targetByKey.get(n.key);
+                            const rdi = target?.rdi ?? n.rdi;
+                            const pct = rdi > 0 ? Math.round((amount / rdi) * 100) : 0;
+                            return (
+                              <div key={n.key} className="space-y-1">
+                                <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                                  <span className="truncate font-medium">{n.name}</span>
+                                  <span className="tabular-nums shrink-0">
+                                    <strong>{amount}</strong> {n.unit}
+                                    {rdi > 0 && (
+                                      <span className="ml-1" style={{ color: "var(--muted)" }}>
+                                        ({pct}% RDI)
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                                {rdi > 0 && (
+                                  <div
+                                    className="h-1 rounded-full overflow-hidden"
+                                    style={{ backgroundColor: "var(--card)" }}
+                                  >
+                                    <div
+                                      className="h-full rounded-full"
+                                      style={{
+                                        width: `${Math.min(100, pct)}%`,
+                                        backgroundColor: "var(--primary)",
+                                        opacity: amount > 0 ? 0.85 : 0.15,
+                                      }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ADD FOOD MODAL */}
       {showAddFood && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-3">
+        <div className="fixed inset-0 z-[55] flex items-end sm:items-center justify-center bg-black/75 p-3">
           <div className="w-full max-w-md max-h-[88dvh] overflow-y-auto bento-card p-4 space-y-3.5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">
@@ -1047,6 +1308,7 @@ function FoodPageInner() {
                   setShowAddFood(false);
                   setSelectedFood(null);
                   setAddFoodMode("search");
+                  setAddedInModalCount(0);
                 }}
                 aria-label="Close add food modal"
                 className="w-9 h-9 rounded-full surface-pill flex items-center justify-center"
@@ -1091,7 +1353,7 @@ function FoodPageInner() {
                       type="number"
                       value={cfServing}
                       onChange={(e) => setCfServing(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 font-mono text-sm"
+                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
                     />
                   </label>
                 </div>
@@ -1107,7 +1369,7 @@ function FoodPageInner() {
                       step="0.1"
                       value={cfKcal}
                       onChange={(e) => setCfKcal(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 font-mono text-sm"
+                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
                     />
                   </label>
                   <label className="space-y-1">
@@ -1118,7 +1380,7 @@ function FoodPageInner() {
                       step="0.1"
                       value={cfProtein}
                       onChange={(e) => setCfProtein(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 font-mono text-sm"
+                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
                     />
                   </label>
                   <label className="space-y-1">
@@ -1129,7 +1391,7 @@ function FoodPageInner() {
                       step="0.1"
                       value={cfCarbs}
                       onChange={(e) => setCfCarbs(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 font-mono text-sm"
+                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
                     />
                   </label>
                   <label className="space-y-1">
@@ -1140,7 +1402,7 @@ function FoodPageInner() {
                       step="0.1"
                       value={cfFat}
                       onChange={(e) => setCfFat(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 font-mono text-sm"
+                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
                     />
                   </label>
                   <label className="space-y-1">
@@ -1150,7 +1412,7 @@ function FoodPageInner() {
                       step="0.1"
                       value={cfFiber}
                       onChange={(e) => setCfFiber(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 font-mono text-sm"
+                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
                     />
                   </label>
                   <label className="space-y-1">
@@ -1160,7 +1422,7 @@ function FoodPageInner() {
                       step="1"
                       value={cfSodium}
                       onChange={(e) => setCfSodium(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 font-mono text-sm"
+                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
                     />
                   </label>
                 </div>
@@ -1276,13 +1538,13 @@ function FoodPageInner() {
                     >
                       <div className="min-w-0">
                         <div className="font-semibold truncate">{f.name}</div>
-                        <div className="text-[11px] font-mono" style={{ color: "var(--muted)" }}>
+                        <div className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
                           P {Math.round(f.nutrientsPer100g.protein ?? 0)}g • C{" "}
                           {Math.round(f.nutrientsPer100g.carbs ?? 0)}g • F{" "}
                           {Math.round(f.nutrientsPer100g.fat ?? 0)}g / 100g
                         </div>
                       </div>
-                      <span className="font-mono font-semibold shrink-0">
+                      <span className="tabular-nums font-semibold shrink-0">
                         {Math.round(f.nutrientsPer100g.calories ?? 0)} kcal
                       </span>
                     </button>
@@ -1309,30 +1571,43 @@ function FoodPageInner() {
                           {f.source === "off" ? "Open Food Facts" : "USDA"}
                         </div>
                       </div>
-                      <span className="font-mono shrink-0">
+                      <span className="tabular-nums shrink-0">
                         {Math.round(f.nutrientsPer100g.calories ?? 0)} kcal
                       </span>
                     </button>
                   ))}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddFood(false);
+                    setSelectedFood(null);
+                    setAddedInModalCount(0);
+                  }}
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold"
+                  style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                >
+                  {addedInModalCount > 0 ? `Done (${addedInModalCount} added)` : "Done"}
+                </button>
               </>
             ) : (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  logSelectedFood(true);
+                  logSelectedFood();
                 }}
                 className="space-y-3"
               >
                 <div className="p-3 rounded-xl surface-pill space-y-1.5">
                   <div className="text-sm font-bold">{selectedFood.name}</div>
-                  <div className="text-xs font-mono font-semibold">
+                  <div className="text-xs tabular-nums font-semibold">
                     {Math.round((selectedFood.nutrientsPer100g.calories ?? 0) * liveFactor)} kcal • P{" "}
                     {Math.round((selectedFood.nutrientsPer100g.protein ?? 0) * liveFactor)}g • C{" "}
                     {Math.round((selectedFood.nutrientsPer100g.carbs ?? 0) * liveFactor)}g • F{" "}
                     {Math.round((selectedFood.nutrientsPer100g.fat ?? 0) * liveFactor)}g
                   </div>
-                  <div className="text-[10px] font-mono" style={{ color: "var(--muted)" }}>
+                  <div className="text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
                     Per 100g: {Math.round(selectedFood.nutrientsPer100g.calories ?? 0)} kcal • P{" "}
                     {selectedFood.nutrientsPer100g.protein ?? 0}g • C{" "}
                     {selectedFood.nutrientsPer100g.carbs ?? 0}g • F{" "}
@@ -1340,26 +1615,22 @@ function FoodPageInner() {
                   </div>
                 </div>
 
-                <label className="block space-y-1 text-xs">
+                <div className="space-y-1 text-xs">
                   <span style={{ color: "var(--muted)" }}>Meal Group</span>
                   {mealGroups.length > 0 ? (
-                    <select
+                    <ModernSelect
                       value={activeGroupId || mealGroups[0].id}
-                      onChange={(e) => setActiveGroupId(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl px-3 text-sm"
-                    >
-                      {mealGroups.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setActiveGroupId}
+                      options={mealGroupOptions}
+                      title="Select Meal Group"
+                      className="w-full min-h-[42px]"
+                    />
                   ) : (
                     <div className="surface-pill rounded-xl px-3 py-2.5 text-xs" style={{ color: "var(--muted)" }}>
                       Will create &quot;Meal 1&quot; automatically
                     </div>
                   )}
-                </label>
+                </div>
 
                 <label className="block space-y-1 text-xs">
                   <span style={{ color: "var(--muted)" }}>Amount (grams / ml)</span>
@@ -1370,26 +1641,99 @@ function FoodPageInner() {
                     onChange={(e) => setGrams(e.target.value)}
                     autoFocus
                     required
-                    className="w-full min-h-[44px] rounded-xl px-3 text-base font-mono"
+                    className="w-full min-h-[44px] rounded-xl px-3 text-base tabular-nums"
                   />
                 </label>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => logSelectedFood(false)}
-                    className="min-h-[44px] rounded-xl surface-pill text-xs font-semibold"
-                  >
-                    Log &amp; Add More
-                  </button>
-                  <button
-                    type="submit"
-                    className="min-h-[44px] rounded-xl text-xs font-bold"
-                    style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
-                  >
-                    Log &amp; Close
-                  </button>
+                {/* Live Scaled Micronutrients List */}
+                <div className="surface-pill rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold">Micronutrients &amp; Amino Acids</span>
+                    <span className="tabular-nums" style={{ color: "var(--muted)" }}>
+                      for {Number(grams) || 0}g
+                    </span>
+                  </div>
+                  {(() => {
+                    const topMacroKeys = new Set(["calories", "protein", "carbs", "fat"]);
+                    const microGroups: Array<{ cat: NutrientCategory; title: string }> = [
+                      { cat: "macro", title: "Fiber & Sugars" },
+                      { cat: "fat", title: "Fats & Omegas" },
+                      { cat: "vitamin", title: "Vitamins" },
+                      { cat: "mineral", title: "Minerals" },
+                      { cat: "amino", title: "Essential Amino Acids" },
+                      { cat: "other", title: "Other" },
+                      { cat: "custom", title: "Custom" },
+                    ];
+                    const hasAny = NUTRIENT_CATALOG.some(
+                      (n) =>
+                        !topMacroKeys.has(n.key) &&
+                        (selectedFood.nutrientsPer100g[n.key] ?? 0) * liveFactor > 0
+                    );
+                    if (!hasAny) {
+                      return (
+                        <div className="text-[11px]" style={{ color: "var(--muted)" }}>
+                          No micronutrient details recorded for this food.
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="max-h-52 overflow-y-auto space-y-2.5 pr-1">
+                        {microGroups.map(({ cat, title }) => {
+                          const list = NUTRIENT_CATALOG.filter(
+                            (n) =>
+                              n.category === cat &&
+                              !topMacroKeys.has(n.key) &&
+                              (selectedFood.nutrientsPer100g[n.key] ?? 0) * liveFactor > 0
+                          );
+                          if (list.length === 0) return null;
+                          return (
+                            <div key={cat} className="space-y-1">
+                              <div
+                                className="text-[10px] font-semibold uppercase tracking-wide"
+                                style={{ color: "var(--muted)" }}
+                              >
+                                {title}
+                              </div>
+                              <div className="space-y-1">
+                                {list.map((n) => {
+                                  const scaled = roundNutrient(
+                                    (selectedFood.nutrientsPer100g[n.key] ?? 0) * liveFactor
+                                  );
+                                  const rdi = targetByKey.get(n.key)?.rdi ?? n.rdi;
+                                  const pct = rdi > 0 ? Math.round((scaled / rdi) * 100) : 0;
+                                  return (
+                                    <div
+                                      key={n.key}
+                                      className="flex items-baseline justify-between gap-2 text-[11px]"
+                                    >
+                                      <span className="truncate">{n.name}</span>
+                                      <span className="tabular-nums shrink-0">
+                                        <strong>{scaled}</strong> {n.unit}
+                                        {rdi > 0 && (
+                                          <span className="ml-1" style={{ color: "var(--muted)" }}>
+                                            ({pct}%)
+                                          </span>
+                                        )}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] rounded-xl text-xs font-bold"
+                  style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                >
+                  Add to {activeMealName}
+                </button>
                 <button
                   type="button"
                   onClick={() => setSelectedFood(null)}
@@ -1442,7 +1786,7 @@ function FoodPageInner() {
                         next[idx].grams = Number(e.target.value) || 0;
                         setSmItems(next);
                       }}
-                      className="w-16 min-h-[34px] rounded-lg px-1.5 text-center font-mono"
+                      className="w-16 min-h-[34px] rounded-lg px-1.5 text-center tabular-nums"
                     />
                     <span style={{ color: "var(--muted)" }}>g</span>
                     <button
@@ -1457,13 +1801,6 @@ function FoodPageInner() {
               </div>
             )}
             <div className="max-h-48 overflow-y-auto space-y-1.5 border-t pt-2" style={{ borderColor: "var(--border)" }}>
-              <input
-                type="text"
-                value={smSearch}
-                onChange={(e) => setSmSearch(e.target.value)}
-                placeholder="Search foods to add..."
-                className="w-full min-h-[36px] rounded-lg px-2.5 text-xs"
-              />
               <input
                 type="text"
                 value={smSearch}
@@ -1485,7 +1822,7 @@ function FoodPageInner() {
                   className="w-full text-left px-2.5 py-2 rounded-lg surface-pill text-xs flex justify-between"
                 >
                   <span className="truncate">{f.name}</span>
-                  <span className="font-mono shrink-0" style={{ color: "var(--muted)" }}>
+                  <span className="tabular-nums shrink-0" style={{ color: "var(--muted)" }}>
                     {f.servingSizeG || 100}g
                   </span>
                 </button>

@@ -54,6 +54,9 @@ export default function LiveWorkoutPage() {
     | null
   >(null);
   const [pickerQuery, setPickerQuery] = useState("");
+  const [editingHistory, setEditingHistory] = useState(false);
+  const [historyName, setHistoryName] = useState("");
+  const [historyDate, setHistoryDate] = useState("");
 
   const load = useCallback(async () => {
     const [wRes, eRes] = await Promise.all([
@@ -64,6 +67,10 @@ export default function LiveWorkoutPage() {
       const json = await wRes.json();
       setSession(json.session);
       setPreviousMap(json.previousByExercise || {});
+      if (json.session) {
+        setHistoryName(json.session.name || "");
+        setHistoryDate((json.session.completedAt || json.session.startedAt || "").slice(0, 10));
+      }
     }
     if (eRes.ok) {
       setAllExercises((await eRes.json()).exercises || []);
@@ -84,6 +91,10 @@ export default function LiveWorkoutPage() {
       const json = await res.json();
       setSession(json.session);
       setPreviousMap(json.previousByExercise || {});
+      if (json.session) {
+        setHistoryName(json.session.name || "");
+        setHistoryDate((json.session.completedAt || json.session.startedAt || "").slice(0, 10));
+      }
     }
   }
 
@@ -123,6 +134,7 @@ export default function LiveWorkoutPage() {
   }
 
   const isCompleted = session.status === "completed";
+  const canEdit = !isCompleted || editingHistory;
 
   // Smart swap sorting: same muscle group first, exclude currently selected exercise
   const pickerQNorm = normalizeSearchText(pickerQuery);
@@ -146,7 +158,11 @@ export default function LiveWorkoutPage() {
   return (
     <AppShell
       title={session.name}
-      subtitle={isCompleted ? "Completed Workout" : "Live Session"}
+      subtitle={
+        isCompleted
+          ? `Completed • ${(session.completedAt || session.startedAt).slice(0, 10)}`
+          : "Live Session"
+      }
       rightSlot={
         !isCompleted ? (
           <button
@@ -156,9 +172,63 @@ export default function LiveWorkoutPage() {
           >
             Finish
           </button>
-        ) : undefined
+        ) : (
+          <button
+            onClick={() => setEditingHistory((v) => !v)}
+            className="px-4 min-h-[38px] rounded-full text-xs font-bold"
+            style={
+              editingHistory
+                ? { backgroundColor: "var(--primary)", color: "var(--on-primary)" }
+                : { backgroundColor: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)" }
+            }
+          >
+            {editingHistory ? "Done" : "Edit"}
+          </button>
+        )
       }
     >
+      {isCompleted && editingHistory && (
+        <section className="bento-card p-3.5 space-y-2.5 text-xs">
+          <div className="font-bold">Edit Workout Details</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="space-y-1">
+              <span style={{ color: "var(--muted)" }}>Workout Name</span>
+              <input
+                type="text"
+                value={historyName}
+                onChange={(e) => setHistoryName(e.target.value)}
+                onBlur={() => {
+                  const trimmed = historyName.trim();
+                  if (trimmed && trimmed !== session.name) {
+                    patchWorkout({ action: "rename", name: trimmed });
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.currentTarget.blur();
+                  }
+                }}
+                className="w-full min-h-[40px] rounded-xl px-3 text-sm"
+              />
+            </label>
+            <label className="space-y-1">
+              <span style={{ color: "var(--muted)" }}>Completed Date</span>
+              <input
+                type="date"
+                value={historyDate}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setHistoryDate(next);
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(next)) {
+                    patchWorkout({ action: "update_date", date: next });
+                  }
+                }}
+                className="w-full min-h-[40px] rounded-xl px-3 text-sm tabular-nums"
+              />
+            </label>
+          </div>
+        </section>
+      )}
       {session.exercises.map((se) => {
         const prevSets = previousMap[se.exerciseId] || [];
         const best1rm = se.sets.reduce((max, st) => {
@@ -179,7 +249,7 @@ export default function LiveWorkoutPage() {
                 <div className="text-sm font-bold leading-snug">{se.exercise.name}</div>
                 <div className="text-[11px]" style={{ color: "var(--muted)" }}>
                   <span className="capitalize">{se.exercise.primaryMuscle}</span> • Best Est. 1RM:{" "}
-                  <span className="font-mono">{best1rm > 0 ? `${best1rm} kg` : "—"}</span>
+                  <span className="tabular-nums">{best1rm > 0 ? `${best1rm} kg` : "—"}</span>
                 </div>
                 {se.originalExerciseId && (
                   <div className="text-[10px]" style={{ color: "var(--status-low)" }}>
@@ -189,7 +259,7 @@ export default function LiveWorkoutPage() {
               </div>
             </div>
 
-            {!isCompleted && (
+            {canEdit && (
               <div className="flex gap-2">
                 <button
                   onClick={() =>
@@ -247,7 +317,7 @@ export default function LiveWorkoutPage() {
                       <span className="font-bold">{st.setNumber}</span>
                     </div>
                     <span
-                      className="col-span-3 font-mono text-[11px] truncate"
+                      className="col-span-3 tabular-nums text-[11px] truncate"
                       style={{ color: "var(--muted)" }}
                     >
                       {prev ? `${prev.weightKg}×${prev.reps}` : "—"}
@@ -258,7 +328,7 @@ export default function LiveWorkoutPage() {
                       step="0.5"
                       defaultValue={st.weightKg > 0 ? st.weightKg : ""}
                       placeholder="0"
-                      disabled={isCompleted}
+                      disabled={!canEdit}
                       aria-label={`Set ${st.setNumber} weight kg`}
                       onBlur={(e) =>
                         patchWorkout({
@@ -267,7 +337,7 @@ export default function LiveWorkoutPage() {
                           weightKg: Number(e.target.value) || 0,
                         })
                       }
-                      className="col-span-3 min-h-[42px] rounded-xl text-center font-mono text-sm"
+                      className="col-span-3 min-h-[42px] rounded-xl text-center tabular-nums text-sm"
                     />
                     <input
                       key={`reps-${st.id}-${se.exerciseId}-${st.reps}`}
@@ -275,7 +345,7 @@ export default function LiveWorkoutPage() {
                       step="1"
                       defaultValue={st.reps > 0 ? st.reps : ""}
                       placeholder="0"
-                      disabled={isCompleted}
+                      disabled={!canEdit}
                       aria-label={`Set ${st.setNumber} reps`}
                       onBlur={(e) =>
                         patchWorkout({
@@ -284,11 +354,11 @@ export default function LiveWorkoutPage() {
                           reps: Number(e.target.value) || 0,
                         })
                       }
-                      className="col-span-2 min-h-[42px] rounded-xl text-center font-mono text-sm"
+                      className="col-span-2 min-h-[42px] rounded-xl text-center tabular-nums text-sm"
                     />
                     <div className="col-span-3 flex items-center justify-center gap-1.5">
                       <button
-                        disabled={isCompleted}
+                        disabled={!canEdit}
                         aria-label={`Mark set ${st.setNumber} done`}
                         onClick={async () => {
                           await patchWorkout({
@@ -306,13 +376,9 @@ export default function LiveWorkoutPage() {
                       >
                         <Check size={16} strokeWidth={3} />
                       </button>
-                      {!isCompleted && se.sets.length > 1 && (
+                      {canEdit && se.sets.length > 1 && (
                         <button
-                          onClick={() => {
-                            if (window.confirm(`Delete set ${st.setNumber}?`)) {
-                              patchWorkout({ action: "delete_set", setId: st.id });
-                            }
-                          }}
+                          onClick={() => patchWorkout({ action: "delete_set", setId: st.id })}
                           className="w-7 h-10 flex items-center justify-center rounded-lg"
                           style={{ color: "var(--muted)" }}
                           aria-label={`Delete set ${st.setNumber}`}
@@ -326,7 +392,7 @@ export default function LiveWorkoutPage() {
               })}
             </div>
 
-            {!isCompleted && (
+            {canEdit && (
               <button
                 onClick={() => {
                   const last = se.sets[se.sets.length - 1];
@@ -335,6 +401,7 @@ export default function LiveWorkoutPage() {
                     sessionExerciseId: se.id,
                     weightKg: last?.weightKg ?? 0,
                     reps: last?.reps ?? 0,
+                    isCompleted,
                   });
                 }}
                 className="w-full min-h-[42px] rounded-xl surface-pill text-xs font-semibold flex items-center justify-center gap-1"
@@ -346,7 +413,7 @@ export default function LiveWorkoutPage() {
         );
       })}
 
-      {!isCompleted && (
+      {canEdit && (
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -355,20 +422,30 @@ export default function LiveWorkoutPage() {
             >
               <Plus size={15} /> Add Exercise
             </button>
-            <button
-              onClick={finishWorkout}
-              className="min-h-[44px] rounded-xl text-xs font-bold"
-              style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
-            >
-              Finish
-            </button>
+            {isCompleted ? (
+              <button
+                onClick={() => setEditingHistory(false)}
+                className="min-h-[44px] rounded-xl text-xs font-bold"
+                style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+              >
+                Done Editing
+              </button>
+            ) : (
+              <button
+                onClick={finishWorkout}
+                className="min-h-[44px] rounded-xl text-xs font-bold"
+                style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+              >
+                Finish
+              </button>
+            )}
           </div>
           <button
             onClick={discardWorkout}
             className="w-full min-h-[40px] rounded-xl text-xs font-semibold"
             style={{ color: "var(--status-ul)" }}
           >
-            Discard Workout
+            {isCompleted ? "Delete Workout from History" : "Discard Workout"}
           </button>
         </div>
       )}

@@ -373,7 +373,7 @@ export function GeminiFoodModal({
                         next[idx] = { ...next[idx], gramsToLog: Number(e.target.value) || 0 };
                         setReviewItems(next);
                       }}
-                      className="w-full rounded-lg px-2.5 py-1.5 font-mono"
+                      className="w-full rounded-lg px-2.5 py-1.5 tabular-nums"
                     />
                   </label>
                   <label className="space-y-1">
@@ -394,11 +394,11 @@ export function GeminiFoodModal({
                         };
                         setReviewItems(next);
                       }}
-                      className="w-full rounded-lg px-2.5 py-1.5 font-mono"
+                      className="w-full rounded-lg px-2.5 py-1.5 tabular-nums"
                     />
                   </label>
                 </div>
-                <div className="grid grid-cols-3 gap-2 font-mono text-[11px]" style={{ color: "var(--muted)" }}>
+                <div className="grid grid-cols-3 gap-2 tabular-nums text-[11px]" style={{ color: "var(--muted)" }}>
                   <span>P {item.nutrientsPer100g.protein ?? 0}g</span>
                   <span>C {item.nutrientsPer100g.carbs ?? 0}g</span>
                   <span>F {item.nutrientsPer100g.fat ?? 0}g</span>

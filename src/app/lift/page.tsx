@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Camera, Dumbbell, History, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ModernSelect } from "@/components/ModernSelect";
 import { MuscleHeatmap } from "@/components/MuscleHeatmap";
 import { ALL_MUSCLES } from "@/lib/analytics";
 import { normalizeSearchText } from "@/lib/nutrients";
@@ -326,11 +327,11 @@ export default function LiftPage() {
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-mono font-bold">
+                  <div className="text-xs tabular-nums font-bold">
                     {s.totalVolumeKg.toLocaleString()} kg
                   </div>
                   <div className="text-[10px]" style={{ color: "var(--muted)" }}>
-                    volume
+                    Tap to view / edit
                   </div>
                 </div>
               </Link>
@@ -470,7 +471,7 @@ export default function LiftPage() {
                           next[idx].defaultSets = Number(e.target.value) || 3;
                           setTplPicked(next);
                         }}
-                        className="w-12 rounded-lg px-1.5 py-1 text-center font-mono"
+                        className="w-12 rounded-lg px-1.5 py-1 text-center tabular-nums"
                       />
                       <button
                         type="button"
@@ -539,28 +540,33 @@ export default function LiftPage() {
               className="w-full rounded-xl px-3 py-2 text-sm"
             />
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <select
+              <ModernSelect
                 value={exMuscle}
-                onChange={(e) => setExMuscle(e.target.value)}
-                className="rounded-xl px-2.5 py-2 capitalize"
-              >
-                {ALL_MUSCLES.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-              <select
+                onChange={setExMuscle}
+                title="Primary Muscle"
+                options={ALL_MUSCLES.map((m) => ({
+                  value: m,
+                  label: m.charAt(0).toUpperCase() + m.slice(1),
+                }))}
+                className="w-full min-h-[42px]"
+              />
+              <ModernSelect
                 value={exEquip}
-                onChange={(e) => setExEquip(e.target.value)}
-                className="rounded-xl px-2.5 py-2 capitalize"
-              >
-                {["barbell", "dumbbell", "cable", "machine", "bodyweight", "kettlebell"].map((eq) => (
-                  <option key={eq} value={eq}>
-                    {eq}
-                  </option>
-                ))}
-              </select>
+                onChange={setExEquip}
+                title="Equipment"
+                options={[
+                  "barbell",
+                  "dumbbell",
+                  "cable",
+                  "machine",
+                  "bodyweight",
+                  "kettlebell",
+                ].map((eq) => ({
+                  value: eq,
+                  label: eq.charAt(0).toUpperCase() + eq.slice(1),
+                }))}
+                className="w-full min-h-[42px]"
+              />
             </div>
             <label
               className="w-full py-4 rounded-xl border border-dashed flex flex-col items-center gap-1 cursor-pointer text-xs"

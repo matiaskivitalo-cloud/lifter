@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Edit2, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { CalorieBarChart, DualWeightChart, LineTrendChart } from "@/components/Charts";
+import { ModernSelect } from "@/components/ModernSelect";
 import { Toast } from "@/components/Toast";
 
 interface AnalyticsData {
@@ -21,6 +22,7 @@ interface AnalyticsData {
   };
   avgWatchBurn: number | null;
   exercises: Array<{ id: string; name: string; primaryMuscle: string }>;
+  loggedExerciseIds?: string[];
   selectedExerciseId: string;
   strengthSeries: Array<{
     date: string;
@@ -114,6 +116,23 @@ export default function StatsPage() {
         )
       : 0;
 
+  const loggedIdSet = new Set(data?.loggedExerciseIds || []);
+  const exerciseOptions = (data?.exercises || [])
+    .filter((ex) => ex.id && ex.name)
+    .slice()
+    .sort((a, b) => {
+      const aLogged = loggedIdSet.has(a.id) ? 0 : 1;
+      const bLogged = loggedIdSet.has(b.id) ? 0 : 1;
+      if (aLogged !== bLogged) return aLogged - bLogged;
+      return a.name.localeCompare(b.name);
+    })
+    .map((ex) => ({
+      value: ex.id,
+      label: ex.name,
+      sublabel: ex.primaryMuscle,
+      badge: loggedIdSet.has(ex.id) ? "Logged" : undefined,
+    }));
+
   return (
     <AppShell
       title="Stats"
@@ -146,19 +165,17 @@ export default function StatsPage() {
               Estimated 1-rep max, heaviest set &amp; volume
             </p>
           </div>
-          <select
+          <ModernSelect
             value={exerciseId}
-            onChange={(e) => setExerciseId(e.target.value)}
-            className="rounded-xl px-2.5 min-h-[36px] text-xs max-w-[180px]"
-          >
-            {(data?.exercises || [])
-              .filter((ex) => ex.id && ex.name)
-              .map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.name}
-                </option>
-              ))}
-          </select>
+            onChange={setExerciseId}
+            options={exerciseOptions}
+            placeholder="Select exercise"
+            title="Select Exercise"
+            searchable
+            searchPlaceholder="Search exercises or muscle..."
+            ariaLabel="Select exercise for strength progress"
+            className="max-w-[190px] shrink-0"
+          />
         </div>
 
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl surface-pill text-[11px] font-semibold">
@@ -197,7 +214,7 @@ export default function StatsPage() {
             </p>
           </div>
           {data?.weightSeries && data.weightSeries.length > 0 && (
-            <span className="text-base font-mono font-bold">
+            <span className="text-base tabular-nums font-bold">
               {data.weightSeries[data.weightSeries.length - 1].avg.toFixed(1)} kg
             </span>
           )}
@@ -223,7 +240,7 @@ export default function StatsPage() {
                     }}
                     className="flex items-center gap-2 flex-1"
                   >
-                    <span className="font-mono" style={{ color: "var(--muted)" }}>
+                    <span className="tabular-nums" style={{ color: "var(--muted)" }}>
                       {row.date}
                     </span>
                     <input
@@ -232,7 +249,7 @@ export default function StatsPage() {
                       value={editingWeightVal}
                       onChange={(e) => setEditingWeightVal(e.target.value)}
                       autoFocus
-                      className="w-20 min-h-[36px] rounded-lg px-2 text-center font-mono"
+                      className="w-20 min-h-[36px] rounded-lg px-2 text-center tabular-nums"
                     />
                     <button
                       type="submit"
@@ -252,11 +269,11 @@ export default function StatsPage() {
                   </form>
                 ) : (
                   <>
-                    <span className="font-mono" style={{ color: "var(--muted)" }}>
+                    <span className="tabular-nums" style={{ color: "var(--muted)" }}>
                       {row.date}
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold">{row.weightKg.toFixed(1)} kg</span>
+                      <span className="tabular-nums font-bold">{row.weightKg.toFixed(1)} kg</span>
                       <button
                         onClick={() => {
                           setEditingWeightId(row.id);
@@ -294,7 +311,7 @@ export default function StatsPage() {
               Avg {avgCalories} kcal / day
             </p>
           </div>
-          <span className="text-xs font-mono" style={{ color: "var(--muted)" }}>
+          <span className="text-xs tabular-nums" style={{ color: "var(--muted)" }}>
             Goal {Math.round(data?.calorieGoal ?? 2600)}
           </span>
         </div>
@@ -327,7 +344,7 @@ export default function StatsPage() {
             <div className="text-[11px]" style={{ color: "var(--muted)" }}>
               Adaptive TDEE
             </div>
-            <div className="text-xl font-mono font-bold">
+            <div className="text-xl tabular-nums font-bold">
               {data?.adaptiveTdee.tdee ? `${data.adaptiveTdee.tdee}` : "—"}
               <span className="text-xs font-normal ml-1" style={{ color: "var(--muted)" }}>
                 kcal
@@ -338,7 +355,7 @@ export default function StatsPage() {
             <div className="text-[11px]" style={{ color: "var(--muted)" }}>
               Watch Avg Burn
             </div>
-            <div className="text-xl font-mono font-bold">
+            <div className="text-xl tabular-nums font-bold">
               {data?.avgWatchBurn ? `${data.avgWatchBurn}` : "—"}
               <span className="text-xs font-normal ml-1" style={{ color: "var(--muted)" }}>
                 kcal

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { parseNutrientsJson, scaleNutrients, todayIsoDate } from "@/lib/nutrients";
+import { ensureDefaultMealGroups } from "@/lib/meals";
 
 const actionSchema = z.discriminatedUnion("type", [
   z.object({
@@ -39,6 +40,7 @@ const patchSchema = z.discriminatedUnion("type", [
 
 export async function GET(req: NextRequest) {
   const date = req.nextUrl.searchParams.get("date") || todayIsoDate();
+  await ensureDefaultMealGroups(date);
   const groups = await prisma.mealGroup.findMany({
     where: { date },
     orderBy: { sortOrder: "asc" },

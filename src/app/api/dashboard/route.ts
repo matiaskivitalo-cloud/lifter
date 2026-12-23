@@ -9,10 +9,12 @@ import {
   todayIsoDate,
 } from "@/lib/nutrients";
 import { calculateMovingAverage, calculateWeeklyMuscleVolume } from "@/lib/analytics";
+import { ensureDefaultMealGroups } from "@/lib/meals";
 
 export async function GET(req: NextRequest) {
   try {
     const date = req.nextUrl.searchParams.get("date") || todayIsoDate();
+    await ensureDefaultMealGroups(date);
 
     const [
       profile,

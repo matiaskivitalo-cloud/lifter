@@ -378,7 +378,7 @@ export default function SettingsPage() {
                         value={profile[key]}
                         onChange={(e) => handleMacroFieldChange(field, e.target.value)}
                         aria-label={label}
-                        className="flex-1 min-w-0 min-h-[42px] rounded-xl px-3 py-2 font-mono text-sm"
+                        className="flex-1 min-w-0 min-h-[42px] rounded-xl px-3 py-2 tabular-nums text-sm"
                         style={
                           isAuto
                             ? { borderColor: "var(--status-ok)" }
@@ -419,7 +419,7 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setProfile({ ...profile, waterGoalMl: Number(e.target.value) })
                   }
-                  className="w-full min-h-[42px] rounded-xl px-3 py-2 font-mono text-sm"
+                  className="w-full min-h-[42px] rounded-xl px-3 py-2 tabular-nums text-sm"
                 />
               </label>
 
@@ -431,7 +431,7 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setProfile({ ...profile, stepGoal: Number(e.target.value) })
                   }
-                  className="w-full min-h-[42px] rounded-xl px-3 py-2 font-mono text-sm"
+                  className="w-full min-h-[42px] rounded-xl px-3 py-2 tabular-nums text-sm"
                 />
               </label>
             </div>
@@ -443,7 +443,7 @@ export default function SettingsPage() {
                 <div style={{ width: `${cPct}%`, backgroundColor: "var(--secondary)" }} />
                 <div style={{ width: `${fPct}%`, backgroundColor: "var(--muted)" }} />
               </div>
-              <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 font-mono">
+              <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 tabular-nums">
                 <span>P {pKcal} ({pPct}%)</span>
                 <span>C {cKcal} ({cPct}%)</span>
                 <span>F {fKcal} ({fPct}%)</span>
@@ -561,7 +561,7 @@ export default function SettingsPage() {
               value={customRdi}
               onChange={(e) => setCustomRdi(e.target.value)}
               placeholder="e.g., 5"
-              className="w-full min-h-[42px] rounded-xl px-3 py-2 font-mono text-sm"
+              className="w-full min-h-[42px] rounded-xl px-3 py-2 tabular-nums text-sm"
             />
           </label>
           <label className="col-span-2 space-y-1">
@@ -572,7 +572,7 @@ export default function SettingsPage() {
               value={customUl}
               onChange={(e) => setCustomUl(e.target.value)}
               placeholder="Leave blank if no upper limit"
-              className="w-full min-h-[42px] rounded-xl px-3 py-2 font-mono text-sm"
+              className="w-full min-h-[42px] rounded-xl px-3 py-2 tabular-nums text-sm"
             />
           </label>
         </div>
@@ -637,7 +637,7 @@ export default function SettingsPage() {
                 defaultValue={n.rdi}
                 aria-label={`${n.name} target`}
                 onBlur={(e) => updateNutrientTarget(n, Number(e.target.value) || 0, n.upperLimit)}
-                className="col-span-3 min-h-[40px] rounded-lg px-1.5 text-center font-mono text-xs"
+                className="col-span-3 min-h-[40px] rounded-lg px-1.5 text-center tabular-nums text-xs"
               />
               <input
                 type="number"
@@ -652,7 +652,7 @@ export default function SettingsPage() {
                     e.target.value === "" ? null : Number(e.target.value)
                   )
                 }
-                className="col-span-3 min-h-[40px] rounded-lg px-1.5 text-center font-mono text-xs"
+                className="col-span-3 min-h-[40px] rounded-lg px-1.5 text-center tabular-nums text-xs"
               />
             </div>
           ))}

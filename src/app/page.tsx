@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -78,6 +78,7 @@ function TodayPageInner() {
   const [showWeighModal, setShowWeighModal] = useState(false);
   const [weightInput, setWeightInput] = useState("");
   const [toast, setToast] = useState("");
+  const latestWeightRef = useRef<number | null>(null);
 
   const load = useCallback(async (targetDate: string) => {
     setLoading(true);
@@ -99,11 +100,16 @@ function TodayPageInner() {
   }, [date, load]);
 
   useEffect(() => {
+    latestWeightRef.current = data?.weight.latest ? data.weight.latest.value : null;
+  }, [data?.weight.latest]);
+
+  useEffect(() => {
     if (searchParams.get("weigh") === "1") {
-      setWeightInput(data?.weight.latest ? String(data.weight.latest.value) : "");
+      setWeightInput(latestWeightRef.current !== null ? String(latestWeightRef.current) : "");
       setShowWeighModal(true);
+      router.replace("/", { scroll: false });
     }
-  }, [searchParams, data?.weight.latest]);
+  }, [searchParams, router]);
 
   function flash(msg: string) {
     setToast(msg);
@@ -124,13 +130,13 @@ function TodayPageInner() {
     e.preventDefault();
     const val = Number(weightInput);
     if (!Number.isFinite(val) || val < 20) return;
+    setShowWeighModal(false);
+    setWeightInput("");
     await fetch("/api/weight", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ date, weightKg: val }),
     });
-    setWeightInput("");
-    setShowWeighModal(false);
     flash(`Saved weight: ${val.toFixed(1)} kg`);
     load(date);
   }
@@ -168,6 +174,10 @@ function TodayPageInner() {
       title={heading}
       subtitle={date}
       onQuickActionDone={() => load(date)}
+      onQuickWeigh={() => {
+        setWeightInput(latestWeightRef.current !== null ? String(latestWeightRef.current) : "");
+        setShowWeighModal(true);
+      }}
       rightSlot={
         <div className="flex items-center surface-pill rounded-full">
           <button
@@ -231,7 +241,7 @@ function TodayPageInner() {
               <div className="flex-1 space-y-2.5 min-w-0">
                 <div className="flex items-baseline justify-between">
                   <span className="text-xs font-semibold">Calories</span>
-                  <span className="text-[11px] font-mono tabular-nums" style={{ color: "var(--muted)" }}>
+                  <span className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
                     {cal > calGoal ? `${cal - calGoal} over` : `${remaining} left`}
                   </span>
                 </div>
@@ -248,7 +258,7 @@ function TodayPageInner() {
                     <div key={String(label)} className="space-y-1">
                       <div className="flex justify-between text-[11px]">
                         <span style={{ color: "var(--muted)" }}>{label}</span>
-                        <span className="font-mono tabular-nums font-semibold">
+                        <span className="tabular-nums font-semibold">
                           {v} / {g}
                           {unit}
                         </span>
@@ -286,7 +296,7 @@ function TodayPageInner() {
               >
                 RDI{" "}
                 <span
-                  className="font-mono font-bold"
+                  className="tabular-nums font-bold"
                   style={{
                     color:
                       (data?.rdiCoveragePct ?? 0) >= 85
@@ -310,7 +320,7 @@ function TodayPageInner() {
             >
               <Droplets size={16} />
               <span className="font-semibold text-[11px]">+500 ml Water</span>
-              <span className="text-[10px] font-mono" style={{ color: "var(--muted)" }}>
+              <span className="text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
                 {water} / {data?.macroGoals.water ?? 3000}
               </span>
             </button>
@@ -322,7 +332,7 @@ function TodayPageInner() {
               <Zap size={16} />
               <span className="font-semibold text-[11px]">+5 g Creatine</span>
               <span
-                className="text-[10px] font-mono"
+                className="text-[10px] tabular-nums"
                 style={{ color: creatine >= 5 ? "var(--status-ok)" : "var(--muted)" }}
               >
                 {creatine} g today
@@ -372,7 +382,7 @@ function TodayPageInner() {
               {data?.weight.sparkline && data.weight.sparkline.length >= 2 && (
                 <Sparkline values={data.weight.sparkline.map((p) => p.avg)} />
               )}
-              <div className="text-[11px] font-mono" style={{ color: "var(--muted)" }}>
+              <div className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
                 {data?.weight.latest
                   ? `Trend ${data.weight.latest.avg.toFixed(1)} kg • Tap to edit`
                   : "Track daily weigh-in"}
@@ -468,7 +478,7 @@ function TodayPageInner() {
                     <Footprints size={14} /> Apple Health / Garmin
                   </div>
                   {data?.healthMetric ? (
-                    <div className="text-[11px] font-mono" style={{ color: "var(--muted)" }}>
+                    <div className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
                       Burn: {Math.round(data.healthMetric.totalKcal ?? 0)} kcal
                       {data.healthMetric.activeKcal
                         ? ` (${Math.round(data.healthMetric.activeKcal)} active)`
@@ -506,7 +516,7 @@ function TodayPageInner() {
               placeholder="e.g., 82.4"
               autoFocus
               required
-              className="w-full rounded-xl px-3.5 py-3 text-lg font-mono text-center"
+              className="w-full rounded-xl px-3.5 py-3 text-lg tabular-nums text-center"
             />
             <div className="grid grid-cols-2 gap-2">
               <button
