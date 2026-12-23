@@ -1,0 +1,13 @@
+services:
+  lifter:
+    build: .
+    container_name: lifter
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=file:/app/data/lifter.db
+    volumes:
+      - ./data:/app/data
