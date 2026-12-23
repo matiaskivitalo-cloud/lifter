@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model UserProfile {
+  id              String   @id @default("default")
+  displayName     String   @default("Athlete")
+  sex             String   @default("male")
+  age             Int      @default(28)
+  heightCm        Float    @default(180)
+  calorieGoal     Float    @default(2600)
+  proteinGoal     Float    @default(170)
+  carbsGoal       Float    @default(290)
+  fatGoal         Float    @default(80)
+  waterGoalMl     Float    @default(3000)
+  stepGoal        Int      @default(10000)
+  themeMode       String   @default("dark")
+  healthSyncToken String   @default("")
+  passwordHash    String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model NutrientTarget {
+  id         String  @id @default(cuid())
+  key        String  @unique
+  name       String
+  category   String  // macro | fat | vitamin | mineral | amino | other | custom
+  unit       String
+  rdi        Float
+  upperLimit Float?
+  isCustom   Boolean @default(false)
+  sortOrder  Int     @default(0)
+}
+
+model FoodItem {
+  id            String          @id @default(cuid())
+  name          String
+  brand         String?
+  barcode       String?         @unique
+  source        String          @default("custom") // seed | off | usda | gemini | custom
+  servingSizeG  Float           @default(100)
+  servingLabel  String          @default("100g")
+  nutrientsJson String          // JSON map of nutrientKey -> value per 100g
+  isFavorite    Boolean         @default(false)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  savedItems    SavedMealItem[]
+  logEntries    FoodLogEntry[]
+}
+
+model SavedMeal {
+  id        String          @id @default(cuid())
+  name      String
+  notes     String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  items     SavedMealItem[]
+}
+
+model SavedMealItem {
+  id          String    @id @default(cuid())
+  savedMealId String
+  foodItemId  String
+  grams       Float
+  savedMeal   SavedMeal @relation(fields: [savedMealId], references: [id], onDelete: Cascade)
+  foodItem    FoodItem  @relation(fields: [foodItemId], references: [id], onDelete: Cascade)
+}
+
+model MealGroup {
+  id        String         @id @default(cuid())
+  date      String         // YYYY-MM-DD
+  name      String
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
+  entries   FoodLogEntry[]
+
+  @@index([date])
+}
+
+model FoodLogEntry {
+  id            String    @id @default(cuid())
+  mealGroupId   String
+  date          String    // YYYY-MM-DD
+  foodItemId    String?
+  customName    String
+  grams         Float
+  nutrientsJson String    // computed nutrients for the logged grams
+  createdAt     DateTime  @default(now())
+  mealGroup     MealGroup @relation(fields: [mealGroupId], references: [id], onDelete: Cascade)
+  foodItem      FoodItem? @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
+
+  @@index([date])
+}
+
+model QuickLogEntry {
+  id          String   @id @default(cuid())
+  date        String   // YYYY-MM-DD
+  nutrientKey String   // water | caffeine | creatine | custom key
+  label       String
+  amount      Float
+  unit        String
+  createdAt   DateTime @default(now())
+
+  @@index([date])
+}
+
+model BodyWeightLog {
+  id        String   @id @default(cuid())
+  date      String   @unique // YYYY-MM-DD
+  weightKg  Float
+  note      String?
+  source    String   @default("manual") // manual | apple_health
+  createdAt DateTime @default(now())
+}
+
+model HealthMetricLog {
+  id           String   @id @default(cuid())
+  date         String   @unique // YYYY-MM-DD
+  steps        Int?
+  activeKcal   Float?
+  basalKcal    Float?
+  totalKcal    Float?
+  sleepMinutes Int?
+  restingHr    Int?
+  source       String   @default("apple_health")
+  syncedAt     DateTime @default(now())
+}
+
+model Exercise {
+  id                   String                    @id @default(cuid())
+  name                 String                    @unique
+  primaryMuscle        String
+  secondaryMusclesJson String                    @default("[]") // JSON string[]
+  equipment            String                    @default("barbell")
+  imageUrl             String
+  instructions         String?
+  isCustom             Boolean                   @default(false)
+  createdAt            DateTime                  @default(now())
+  templateExercises    WorkoutTemplateExercise[]
+  sessionExercises     WorkoutSessionExercise[]
+}
+
+model WorkoutTemplate {
+  id          String                    @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+  exercises   WorkoutTemplateExercise[]
+  sessions    WorkoutSession[]
+}
+
+model WorkoutTemplateExercise {
+  id          String          @id @default(cuid())
+  templateId  String
+  exerciseId  String
+  defaultSets Int             @default(3)
+  sortOrder   Int             @default(0)
+  template    WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  exercise    Exercise        @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+}
+
+model WorkoutSession {
+  id          String                   @id @default(cuid())
+  templateId  String?
+  name        String
+  startedAt   DateTime                 @default(now())
+  completedAt DateTime?
+  status      String                   @default("active") // active | completed
+  notes       String?
+  template    WorkoutTemplate?         @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  exercises   WorkoutSessionExercise[]
+}
+
+model WorkoutSessionExercise {
+  id                 String         @id @default(cuid())
+  sessionId          String
+  exerciseId         String
+  originalExerciseId String?        // tracks mid-workout swap without altering template
+  sortOrder          Int            @default(0)
+  notes              String?
+  session            WorkoutSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  exercise           Exercise       @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  sets               WorkoutSet[]
+}
+
+model WorkoutSet {
+  id                String                 @id @default(cuid())
+  sessionExerciseId String
+  setNumber         Int
+  weightKg          Float                  @default(0)
+  reps              Int                    @default(0)
+  isCompleted       Boolean                @default(false)
+  createdAt         DateTime               @default(now())
+  sessionExercise   WorkoutSessionExercise @relation(fields: [sessionExerciseId], references: [id], onDelete: Cascade)
+}

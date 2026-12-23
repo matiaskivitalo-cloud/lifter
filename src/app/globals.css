@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg: #0A0A0A;
+  --surface: #141414;
+  --card: #1B1B1B;
+  --border: #2E2E2E;
+  --text: #FAFAFA;
+  --muted: #8E8E93;
+  --primary: #FFFFFF;
+  --on-primary: #0A0A0A;
+  --secondary: #A1A1AA;
+  --status-ok: #22C55E;
+  --status-low: #F59E0B;
+  --status-ul: #F43F5E;
+  --status-mid: #A1A1AA;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #F7F7F7;
+  --surface: #ECECEC;
+  --card: #FFFFFF;
+  --border: #DADADA;
+  --text: #0A0A0A;
+  --muted: #606066;
+  --primary: #111111;
+  --on-primary: #FFFFFF;
+  --secondary: #52525B;
+  --status-ok: #16A34A;
+  --status-low: #D97706;
+  --status-ul: #E11D48;
+  --status-mid: #71717A;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  min-height: 100dvh;
+}
+
+.bento-card {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+}
+
+.surface-pill {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+input,
+select,
+textarea {
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+}
