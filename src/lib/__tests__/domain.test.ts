@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   computeNutrientRatios,
   getNutrientStatus,
+  rebalanceMacroGoals,
+  recomputeForLocks,
   scaleNutrients,
   sumNutrients,
 } from "../nutrients";
@@ -63,6 +65,50 @@ describe("Nutrition helpers", () => {
     assert.equal(ratios[1].status, "optimal");
     assert.equal(ratios[2].value, 2);
     assert.equal(ratios[2].status, "optimal");
+  });
+
+  it("auto-fills remaining carbs when fat, calories, and protein are locked", () => {
+    const res = recomputeForLocks(
+      { calories: 3000, protein: 150, carbs: 290, fat: 55 },
+      { calories: true, protein: true, carbs: false, fat: true }
+    );
+    assert.equal(res.autoField, "carbs");
+    assert.equal(res.goals.carbs, 476); // (3000 - 600 - 495) / 4 = 476.25 -> 476
+    assert.equal(res.overflowKcal, 0);
+  });
+
+  it("auto-fills fat when calories, protein, and carbs are locked", () => {
+    const res = rebalanceMacroGoals(
+      { calories: 2400, protein: 180, carbs: 200, fat: 70 },
+      "carbs",
+      250,
+      { calories: true, protein: true, carbs: true, fat: false }
+    );
+    assert.equal(res.autoField, "fat");
+    assert.equal(res.goals.fat, 76); // (2400 - 720 - 1000) / 9 = 75.56 -> 76
+    assert.equal(res.overflowKcal, 0);
+  });
+
+  it("auto-fills calories when all three macros are locked", () => {
+    const res = rebalanceMacroGoals(
+      { calories: 2600, protein: 180, carbs: 280, fat: 60 },
+      "fat",
+      65,
+      { calories: false, protein: true, carbs: true, fat: true }
+    );
+    assert.equal(res.autoField, "calories");
+    assert.equal(res.goals.calories, 2425); // 720 + 1120 + 585
+    assert.equal(res.overflowKcal, 0);
+  });
+
+  it("clamps remaining macro to 0 and reports overflow when locked macros exceed calories", () => {
+    const res = recomputeForLocks(
+      { calories: 1500, protein: 300, carbs: 100, fat: 100 },
+      { calories: true, protein: true, carbs: false, fat: true }
+    );
+    assert.equal(res.autoField, "carbs");
+    assert.equal(res.goals.carbs, 0);
+    assert.equal(res.overflowKcal, 600); // 1200 + 900 - 1500
   });
 });
 

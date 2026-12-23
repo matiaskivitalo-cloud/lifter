@@ -280,3 +280,166 @@ export function shiftIsoDate(dateStr: string, deltaDays: number): string {
   const dd = String(dt.getUTCDate()).padStart(2, "0");
   return `${yy}-${mm}-${dd}`;
 }
+
+export type MacroGoalField = "calories" | "protein" | "carbs" | "fat";
+
+export interface MacroGoalsState {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export type MacroLocks = Record<MacroGoalField, boolean>;
+
+export interface MacroBalanceResult {
+  goals: MacroGoalsState;
+  autoField: MacroGoalField | null;
+  macroKcal: number;
+  overflowKcal: number;
+}
+
+const MACRO_KCAL_PER_G: Record<Exclude<MacroGoalField, "calories">, number> = {
+  protein: 4,
+  carbs: 4,
+  fat: 9,
+};
+
+const ALL_MACRO_FIELDS: MacroGoalField[] = ["calories", "protein", "carbs", "fat"];
+const MACRO_ONLY_FIELDS: Array<Exclude<MacroGoalField, "calories">> = ["protein", "carbs", "fat"];
+
+function solveSingleField(
+  goals: MacroGoalsState,
+  target: MacroGoalField
+): { goals: MacroGoalsState; overflowKcal: number } {
+  const next = { ...goals };
+  let overflowKcal = 0;
+
+  if (target === "calories") {
+    next.calories = Math.round(next.protein * 4 + next.carbs * 4 + next.fat * 9);
+  } else if (target === "carbs") {
+    const rem = next.calories - next.protein * 4 - next.fat * 9;
+    next.carbs = Math.max(0, Math.round(rem / 4));
+    overflowKcal = rem < 0 ? Math.round(-rem) : 0;
+  } else if (target === "protein") {
+    const rem = next.calories - next.carbs * 4 - next.fat * 9;
+    next.protein = Math.max(0, Math.round(rem / 4));
+    overflowKcal = rem < 0 ? Math.round(-rem) : 0;
+  } else {
+    const rem = next.calories - next.protein * 4 - next.carbs * 4;
+    next.fat = Math.max(0, Math.round(rem / 9));
+    overflowKcal = rem < 0 ? Math.round(-rem) : 0;
+  }
+
+  return { goals: next, overflowKcal };
+}
+
+/**
+ * Recomputes the single remaining unlocked field (if 3 of 4 are locked).
+ */
+export function recomputeForLocks(
+  current: MacroGoalsState,
+  locks: MacroLocks
+): MacroBalanceResult {
+  const unlocked = ALL_MACRO_FIELDS.filter((f) => !locks[f]);
+  if (unlocked.length === 1) {
+    const autoField = unlocked[0];
+    const solved = solveSingleField(current, autoField);
+    return {
+      goals: solved.goals,
+      autoField,
+      macroKcal: Math.round(
+        solved.goals.protein * 4 + solved.goals.carbs * 4 + solved.goals.fat * 9
+      ),
+      overflowKcal: solved.overflowKcal,
+    };
+  }
+  return {
+    goals: { ...current },
+    autoField: null,
+    macroKcal: Math.round(current.protein * 4 + current.carbs * 4 + current.fat * 9),
+    overflowKcal: 0,
+  };
+}
+
+/**
+ * Balances daily calorie & macro goals using Atwater factors (4/4/9 kcal/g)
+ * while respecting locked fields.
+ */
+export function rebalanceMacroGoals(
+  current: MacroGoalsState,
+  changedField: MacroGoalField,
+  newValue: number,
+  locks: MacroLocks
+): MacroBalanceResult {
+  const cleanVal = Number.isFinite(newValue) && newValue >= 0 ? newValue : 0;
+  let next: MacroGoalsState = { ...current, [changedField]: cleanVal };
+  const unlocked = ALL_MACRO_FIELDS.filter((f) => !locks[f]);
+  let autoField: MacroGoalField | null = null;
+  let overflowKcal = 0;
+
+  if (unlocked.length === 1) {
+    autoField = unlocked[0];
+    const solved = solveSingleField(next, autoField);
+    next = solved.goals;
+    overflowKcal = solved.overflowKcal;
+  } else if (changedField !== "calories" && !locks.calories) {
+    autoField = "calories";
+    const solved = solveSingleField(next, "calories");
+    next = solved.goals;
+    overflowKcal = solved.overflowKcal;
+  } else if (changedField !== "calories" && locks.calories) {
+    const priority: Array<Exclude<MacroGoalField, "calories">> = ["carbs", "fat", "protein"];
+    const absorb = priority.find((f) => f !== changedField && !locks[f]);
+    if (absorb) {
+      autoField = absorb;
+      const solved = solveSingleField(next, absorb);
+      next = solved.goals;
+      overflowKcal = solved.overflowKcal;
+    }
+  } else if (changedField === "calories") {
+    const unlockedMacros = MACRO_ONLY_FIELDS.filter((m) => !locks[m]);
+    const lockedMacroKcal = MACRO_ONLY_FIELDS.filter((m) => locks[m]).reduce(
+      (sum, m) => sum + next[m] * MACRO_KCAL_PER_G[m],
+      0
+    );
+    const rem = next.calories - lockedMacroKcal;
+
+    if (rem <= 0) {
+      for (const m of unlockedMacros) next[m] = 0;
+      overflowKcal = Math.round(-rem);
+    } else if (unlockedMacros.length === 1) {
+      autoField = unlockedMacros[0];
+      const solved = solveSingleField(next, autoField);
+      next = solved.goals;
+      overflowKcal = solved.overflowKcal;
+    } else if (unlockedMacros.length > 1) {
+      const currentUnlockedKcal = unlockedMacros.reduce(
+        (sum, m) => sum + next[m] * MACRO_KCAL_PER_G[m],
+        0
+      );
+      if (currentUnlockedKcal <= 0) {
+        if (unlockedMacros.includes("carbs")) {
+          next.carbs = Math.round(rem / 4);
+          autoField = "carbs";
+        } else {
+          const first = unlockedMacros[0];
+          next[first] = Math.round(rem / MACRO_KCAL_PER_G[first]);
+          autoField = first;
+        }
+      } else {
+        for (const m of unlockedMacros) {
+          const share = (next[m] * MACRO_KCAL_PER_G[m]) / currentUnlockedKcal;
+          next[m] = Math.max(0, Math.round((rem * share) / MACRO_KCAL_PER_G[m]));
+        }
+      }
+    }
+  }
+
+  return {
+    goals: next,
+    autoField,
+    macroKcal: Math.round(next.protein * 4 + next.carbs * 4 + next.fat * 9),
+    overflowKcal,
+  };
+}

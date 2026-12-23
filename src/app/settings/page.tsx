@@ -7,14 +7,22 @@ import {
   Download,
   Eye,
   EyeOff,
+  Lock,
   LogOut,
   RefreshCw,
   Smartphone,
   Trash2,
+  Unlock,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useTheme } from "@/components/ThemeProvider";
 import { Toast } from "@/components/Toast";
+import {
+  type MacroGoalField,
+  type MacroLocks,
+  rebalanceMacroGoals,
+  recomputeForLocks,
+} from "@/lib/nutrients";
 
 interface Profile {
   displayName: string;
@@ -49,6 +57,16 @@ export default function SettingsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [showToken, setShowToken] = useState(false);
 
+  // Macro & calorie locking + auto-fill state
+  const [autoBalance, setAutoBalance] = useState(true);
+  const [locks, setLocks] = useState<MacroLocks>({
+    calories: false,
+    protein: false,
+    carbs: false,
+    fat: false,
+  });
+  const [overflowKcal, setOverflowKcal] = useState(0);
+
   // Add custom supplement/nutrient
   const [customName, setCustomName] = useState("");
   const [customUnit, setCustomUnit] = useState("g");
@@ -77,6 +95,74 @@ export default function SettingsPage() {
   function flash(msg: string) {
     setToast(msg);
     setTimeout(() => setToast(""), 2500);
+  }
+
+  function handleMacroFieldChange(field: MacroGoalField, raw: string) {
+    if (!profile) return;
+    const val = Number(raw);
+    const cleanVal = Number.isFinite(val) && val >= 0 ? val : 0;
+
+    if (!autoBalance) {
+      setProfile({ ...profile, [goalKeyFor(field)]: cleanVal });
+      setOverflowKcal(0);
+      return;
+    }
+
+    const res = rebalanceMacroGoals(
+      {
+        calories: Number(profile.calorieGoal) || 0,
+        protein: Number(profile.proteinGoal) || 0,
+        carbs: Number(profile.carbsGoal) || 0,
+        fat: Number(profile.fatGoal) || 0,
+      },
+      field,
+      cleanVal,
+      locks
+    );
+    setOverflowKcal(res.overflowKcal);
+    setProfile({
+      ...profile,
+      calorieGoal: res.goals.calories,
+      proteinGoal: res.goals.protein,
+      carbsGoal: res.goals.carbs,
+      fatGoal: res.goals.fat,
+    });
+  }
+
+  function goalKeyFor(field: MacroGoalField): "calorieGoal" | "proteinGoal" | "carbsGoal" | "fatGoal" {
+    if (field === "calories") return "calorieGoal";
+    if (field === "protein") return "proteinGoal";
+    if (field === "carbs") return "carbsGoal";
+    return "fatGoal";
+  }
+
+  function toggleLock(field: MacroGoalField) {
+    if (!profile) return;
+    const lockedCount = Object.values(locks).filter(Boolean).length;
+    if (!locks[field] && lockedCount >= 3) return; // keep at least 1 field unlocked to auto-fill
+
+    const nextLocks: MacroLocks = { ...locks, [field]: !locks[field] };
+    setLocks(nextLocks);
+
+    if (autoBalance) {
+      const res = recomputeForLocks(
+        {
+          calories: Number(profile.calorieGoal) || 0,
+          protein: Number(profile.proteinGoal) || 0,
+          carbs: Number(profile.carbsGoal) || 0,
+          fat: Number(profile.fatGoal) || 0,
+        },
+        nextLocks
+      );
+      setOverflowKcal(res.overflowKcal);
+      setProfile({
+        ...profile,
+        calorieGoal: res.goals.calories,
+        proteinGoal: res.goals.protein,
+        carbsGoal: res.goals.carbs,
+        fatGoal: res.goals.fat,
+      });
+    }
   }
 
   async function saveGoals(e: React.FormEvent) {
@@ -218,46 +304,169 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* Daily Goals */}
-      {profile && (
-        <form onSubmit={saveGoals} className="bento-card p-4 space-y-3">
-          <div className="flex items-baseline justify-between">
-            <h2 className="text-sm font-bold">Daily Goals</h2>
-            <span className="text-[11px]" style={{ color: "var(--muted)" }}>
-              Tap Save to apply
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            {[
-              ["Calories (kcal)", "calorieGoal"],
-              ["Protein (g)", "proteinGoal"],
-              ["Carbs (g)", "carbsGoal"],
-              ["Fat (g)", "fatGoal"],
-              ["Water (ml)", "waterGoalMl"],
-              ["Steps", "stepGoal"],
-            ].map(([label, key]) => (
-              <label key={key} className="space-y-1">
-                <span style={{ color: "var(--muted)" }}>{label}</span>
+      {/* Daily Goals with Macro & Calorie Locking + Auto-Fill */}
+      {profile && (() => {
+        const lockedCount = Object.values(locks).filter(Boolean).length;
+        const pKcal = Math.round((Number(profile.proteinGoal) || 0) * 4);
+        const cKcal = Math.round((Number(profile.carbsGoal) || 0) * 4);
+        const fKcal = Math.round((Number(profile.fatGoal) || 0) * 9);
+        const totalMacroKcal = pKcal + cKcal + fKcal;
+        const pctBase = totalMacroKcal > 0 ? totalMacroKcal : 1;
+        const pPct = Math.round((pKcal / pctBase) * 100);
+        const cPct = Math.round((cKcal / pctBase) * 100);
+        const fPct = Math.max(0, 100 - pPct - cPct);
+
+        const macroFields: Array<{ field: MacroGoalField; label: string; key: "calorieGoal" | "proteinGoal" | "carbsGoal" | "fatGoal" }> = [
+          { field: "calories", label: "Calories (kcal)", key: "calorieGoal" },
+          { field: "protein", label: "Protein (g)", key: "proteinGoal" },
+          { field: "carbs", label: "Carbs (g)", key: "carbsGoal" },
+          { field: "fat", label: "Fat (g)", key: "fatGoal" },
+        ];
+
+        return (
+          <form onSubmit={saveGoals} className="bento-card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold">Daily Goals</h2>
+                <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+                  Lock up to 3 fields — the 4th auto-fills the rest.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !autoBalance;
+                  setAutoBalance(next);
+                  if (!next) setOverflowKcal(0);
+                }}
+                className="px-2.5 min-h-[32px] rounded-full text-[11px] font-semibold surface-pill shrink-0"
+                style={
+                  autoBalance
+                    ? { backgroundColor: "var(--primary)", color: "var(--on-primary)" }
+                    : { color: "var(--muted)" }
+                }
+              >
+                Auto-fill {autoBalance ? "ON" : "OFF"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              {macroFields.map(({ field, label, key }) => {
+                const isLocked = locks[field];
+                const isAuto = autoBalance && lockedCount === 3 && !isLocked;
+                const disableLockBtn = !isLocked && lockedCount >= 3;
+
+                return (
+                  <div key={field} className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span style={{ color: "var(--muted)" }}>{label}</span>
+                      {isAuto && (
+                        <span
+                          className="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                          style={{
+                            backgroundColor: "var(--surface)",
+                            color: "var(--status-ok)",
+                          }}
+                        >
+                          Auto
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        value={profile[key]}
+                        onChange={(e) => handleMacroFieldChange(field, e.target.value)}
+                        aria-label={label}
+                        className="flex-1 min-w-0 min-h-[42px] rounded-xl px-3 py-2 font-mono text-sm"
+                        style={
+                          isAuto
+                            ? { borderColor: "var(--status-ok)" }
+                            : undefined
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() => toggleLock(field)}
+                        disabled={disableLockBtn}
+                        aria-label={isLocked ? `Unlock ${field}` : `Lock ${field}`}
+                        title={
+                          disableLockBtn
+                            ? "Unlock another field first"
+                            : isLocked
+                            ? `Unlock ${field}`
+                            : `Lock ${field}`
+                        }
+                        className="w-10 h-[42px] rounded-xl surface-pill flex items-center justify-center shrink-0 disabled:opacity-35"
+                        style={
+                          isLocked
+                            ? { backgroundColor: "var(--primary)", color: "var(--on-primary)" }
+                            : { color: "var(--muted)" }
+                        }
+                      >
+                        {isLocked ? <Lock size={14} /> : <Unlock size={14} />}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <label className="space-y-1">
+                <span style={{ color: "var(--muted)" }}>Water (ml)</span>
                 <input
                   type="number"
-                  value={profile[key as keyof Profile]}
+                  value={profile.waterGoalMl}
                   onChange={(e) =>
-                    setProfile({ ...profile, [key]: Number(e.target.value) })
+                    setProfile({ ...profile, waterGoalMl: Number(e.target.value) })
                   }
                   className="w-full min-h-[42px] rounded-xl px-3 py-2 font-mono text-sm"
                 />
               </label>
-            ))}
-          </div>
-          <button
-            type="submit"
-            className="w-full min-h-[44px] rounded-xl text-xs font-bold"
-            style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
-          >
-            Save Daily Goals
-          </button>
-        </form>
-      )}
+
+              <label className="space-y-1">
+                <span style={{ color: "var(--muted)" }}>Steps</span>
+                <input
+                  type="number"
+                  value={profile.stepGoal}
+                  onChange={(e) =>
+                    setProfile({ ...profile, stepGoal: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl px-3 py-2 font-mono text-sm"
+                />
+              </label>
+            </div>
+
+            {/* Live Macro Calorie Breakdown */}
+            <div className="surface-pill rounded-xl p-3 space-y-2 text-[11px]">
+              <div className="h-2 rounded-full overflow-hidden flex gap-0.5" style={{ backgroundColor: "var(--card)" }}>
+                <div style={{ width: `${pPct}%`, backgroundColor: "var(--primary)" }} />
+                <div style={{ width: `${cPct}%`, backgroundColor: "var(--secondary)" }} />
+                <div style={{ width: `${fPct}%`, backgroundColor: "var(--muted)" }} />
+              </div>
+              <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 font-mono">
+                <span>P {pKcal} ({pPct}%)</span>
+                <span>C {cKcal} ({cPct}%)</span>
+                <span>F {fKcal} ({fPct}%)</span>
+                <strong style={{ color: "var(--text)" }}>= {totalMacroKcal} kcal</strong>
+              </div>
+            </div>
+
+            {overflowKcal > 0 && (
+              <div className="text-xs font-medium" style={{ color: "var(--status-ul)" }}>
+                Locked macros exceed your calorie target by {overflowKcal} kcal.
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full min-h-[44px] rounded-xl text-xs font-bold"
+              style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+            >
+              Save Daily Goals
+            </button>
+          </form>
+        );
+      })()}
 
       {/* Apple Health (Garmin) iOS Shortcut Setup */}
       <section id="health-sync" className="bento-card p-4 space-y-3">
