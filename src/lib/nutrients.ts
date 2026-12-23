@@ -282,6 +282,18 @@ export function shiftIsoDate(dateStr: string, deltaDays: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
+/**
+ * Lowercases and strips diacritics (e.g., ä -> a, ö -> o, å -> a) so Finnish
+ * and English food searches work with or without umlauts.
+ */
+export function normalizeSearchText(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 export type MacroGoalField = "calories" | "protein" | "carbs" | "fat";
 
 export interface MacroGoalsState {

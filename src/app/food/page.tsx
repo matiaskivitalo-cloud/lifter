@@ -25,6 +25,7 @@ import {
   type NutrientCategory,
   type NutrientRatioResult,
   UL_CONTEXT_NOTES,
+  normalizeSearchText,
   shiftIsoDate,
   todayIsoDate,
 } from "@/lib/nutrients";
@@ -101,6 +102,7 @@ function FoodPageInner() {
 
   // Manual Custom Food form
   const [cfName, setCfName] = useState("");
+  const [cfFinnishName, setCfFinnishName] = useState("");
   const [cfBrand, setCfBrand] = useState("");
   const [cfServing, setCfServing] = useState("100");
   const [cfKcal, setCfKcal] = useState("");
@@ -387,11 +389,15 @@ function FoodPageInner() {
     if (cfFiber) nutrientsPer100g.fiber = Number(cfFiber) || 0;
     if (cfSodium) nutrientsPer100g.sodium = Number(cfSodium) || 0;
 
+    const bilingualName = cfFinnishName.trim()
+      ? `${cfName.trim()} / ${cfFinnishName.trim()}`
+      : cfName.trim();
+
     const res = await fetch("/api/foods", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name: cfName.trim(),
+        name: bilingualName,
         brand: cfBrand.trim() || undefined,
         source: "custom",
         servingSizeG: Number(cfServing) || 100,
@@ -405,6 +411,7 @@ function FoodPageInner() {
       setGrams(String(json.food.servingSizeG || 100));
       setAddFoodMode("search");
       setCfName("");
+      setCfFinnishName("");
       setCfBrand("");
       setCfKcal("");
       setCfProtein("");
@@ -1051,12 +1058,21 @@ function FoodPageInner() {
             {addFoodMode === "custom" ? (
               <form onSubmit={saveCustomFood} className="space-y-3 text-xs">
                 <label className="block space-y-1">
-                  <span style={{ color: "var(--muted)" }}>Food / Product Name</span>
+                  <span style={{ color: "var(--muted)" }}>Food / Product Name (English)</span>
                   <input
                     required
                     value={cfName}
                     onChange={(e) => setCfName(e.target.value)}
                     placeholder="e.g., Protein Bar"
+                    className="w-full min-h-[40px] rounded-xl px-3 text-sm"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span style={{ color: "var(--muted)" }}>Finnish Name (optional)</span>
+                  <input
+                    value={cfFinnishName}
+                    onChange={(e) => setCfFinnishName(e.target.value)}
+                    placeholder="e.g., Proteiinipatukka"
                     className="w-full min-h-[40px] rounded-xl px-3 text-sm"
                   />
                 </label>
@@ -1172,7 +1188,7 @@ function FoodPageInner() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search foods or brands..."
+                    placeholder="Search foods (EN / FI) or brands..."
                     className="flex-1 min-h-[42px] rounded-xl px-3 py-2 text-sm"
                   />
                   <button
@@ -1448,8 +1464,15 @@ function FoodPageInner() {
                 placeholder="Search foods to add..."
                 className="w-full min-h-[36px] rounded-lg px-2.5 text-xs"
               />
+              <input
+                type="text"
+                value={smSearch}
+                onChange={(e) => setSmSearch(e.target.value)}
+                placeholder="Search foods (EN / FI)..."
+                className="w-full min-h-[36px] rounded-lg px-2.5 text-xs"
+              />
               {allLocalFoods
-                .filter((f) => f.name.toLowerCase().includes(smSearch.toLowerCase()))
+                .filter((f) => normalizeSearchText(f.name).includes(normalizeSearchText(smSearch)))
                 .map((f) => (
                 <button
                   key={f.id}

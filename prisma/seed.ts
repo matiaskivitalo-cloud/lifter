@@ -344,6 +344,85 @@ const SEED_FOODS: SeedFood[] = [
       potassium: 49, magnesium: 3, caffeine: 40, water: 99,
     },
   },
+  // Additional everyday Finnish staples
+  {
+    name: "Low-Fat Quark",
+    servingSizeG: 250,
+    servingLabel: "1 tub (250g)",
+    nutrients: {
+      calories: 58, protein: 10.5, carbs: 3.5, fiber: 0, sugars: 3.5, fat: 0.2,
+      saturatedFat: 0.1, water: 84,
+      vitaminB2: 0.18, vitaminB12: 0.5,
+      calcium: 110, phosphorus: 150, potassium: 145, sodium: 40, zinc: 0.5, iodine: 20,
+      leucine: 1.05, isoleucine: 0.58, valine: 0.68, lysine: 0.85,
+    },
+  },
+  {
+    name: "Oat Drink (Fortified)",
+    servingSizeG: 250,
+    servingLabel: "1 glass (250ml)",
+    nutrients: {
+      calories: 46, protein: 1.0, carbs: 6.6, fiber: 0.8, sugars: 3.3, fat: 1.5,
+      saturatedFat: 0.2, monounsaturatedFat: 0.8, polyunsaturatedFat: 0.5, water: 90,
+      vitaminD: 1.5, vitaminB2: 0.21, vitaminB12: 0.38,
+      calcium: 120, potassium: 140, sodium: 40, iodine: 22,
+    },
+  },
+  {
+    name: "Edam Cheese (17% Fat)",
+    servingSizeG: 30,
+    servingLabel: "2 slices (30g)",
+    nutrients: {
+      calories: 277, protein: 28.0, carbs: 0, fiber: 0, sugars: 0, fat: 17.0,
+      saturatedFat: 10.6, cholesterol: 55, water: 52,
+      vitaminA: 155, vitaminB2: 0.32, vitaminB12: 1.5,
+      calcium: 840, phosphorus: 520, potassium: 90, sodium: 680, zinc: 4.0, selenium: 14, iodine: 30,
+      leucine: 2.6, isoleucine: 1.5, valine: 1.8, lysine: 2.3,
+    },
+  },
+  {
+    name: "Carrot (Raw)",
+    servingSizeG: 100,
+    servingLabel: "1 large carrot (100g)",
+    nutrients: {
+      calories: 41, protein: 0.9, carbs: 9.6, fiber: 2.8, sugars: 4.7, fat: 0.2,
+      water: 88,
+      vitaminA: 835, vitaminC: 5.9, vitaminK: 13.2, vitaminB6: 0.14, vitaminB9: 19,
+      calcium: 33, iron: 0.3, magnesium: 12, phosphorus: 35, potassium: 320, sodium: 69,
+    },
+  },
+  {
+    name: "Apple",
+    servingSizeG: 150,
+    servingLabel: "1 medium apple (150g)",
+    nutrients: {
+      calories: 52, protein: 0.3, carbs: 13.8, fiber: 2.4, sugars: 10.4, fat: 0.2,
+      water: 86,
+      vitaminC: 4.6, vitaminB6: 0.04, potassium: 107,
+    },
+  },
+  {
+    name: "Tomato",
+    servingSizeG: 100,
+    servingLabel: "1 medium tomato (100g)",
+    nutrients: {
+      calories: 18, protein: 0.9, carbs: 3.9, fiber: 1.2, sugars: 2.6, fat: 0.2,
+      water: 95,
+      vitaminA: 42, vitaminC: 13.7, vitaminK: 7.9, vitaminB9: 15,
+      calcium: 10, magnesium: 11, potassium: 237, sodium: 5,
+    },
+  },
+  {
+    name: "Cucumber",
+    servingSizeG: 100,
+    servingLabel: "100g serving",
+    nutrients: {
+      calories: 15, protein: 0.7, carbs: 3.6, fiber: 0.5, sugars: 1.7, fat: 0.1,
+      water: 95,
+      vitaminC: 2.8, vitaminK: 16.4,
+      calcium: 16, magnesium: 13, potassium: 147, sodium: 2,
+    },
+  },
 ];
 
 interface SeedExercise {
@@ -491,7 +570,47 @@ async function main() {
     "Coffee (Brewed Black)": 99,
   };
 
+  const FINNISH_NAMES: Record<string, string> = {
+    "Chicken Breast (Raw)": "Broilerin rintafilee",
+    "Atlantic Salmon (Raw)": "Lohi (raaka)",
+    "Whole Eggs": "Kananmuna",
+    "Rolled Oats": "Kaurahiutale",
+    "Whey Protein Isolate": "Heraproteiini-isolaatti",
+    "Skyr (Plain, Low Fat)": "Skyr (maustamaton)",
+    "Ground Beef (10% Fat, Raw)": "Naudan jauheliha 10%",
+    "Jasmine Rice (Dry)": "Jasmiiniriisi (kuiva)",
+    "Potatoes (Boiled, Skin On)": "Peruna (keitetty)",
+    "Broccoli (Raw)": "Parsakaali",
+    "Spinach (Raw)": "Pinaatti",
+    "Extra Virgin Olive Oil": "Oliiviöljy (ekstra-neitsyt)",
+    "Avocado": "Avokado",
+    "Almonds": "Manteli",
+    "Blueberries (Fresh/Frozen)": "Mustikka",
+    "Banana": "Banaani",
+    "Rye Bread (Nordic Whole Grain)": "Ruisleipä",
+    "Cottage Cheese (Low Fat 2%)": "Raejuusto 2%",
+    "Greek Yogurt (Full Fat)": "Kreikkalainen jogurtti",
+    "Peanut Butter (Natural)": "Maapähkinävoi",
+    "Tuna (Canned in Water, Drained)": "Tonnikala vedessä",
+    "Semi-Skimmed Milk (1.5%)": "Kevytmaito 1,5%",
+    "Red Lentils (Dry)": "Punainen linssi (kuiva)",
+    "Walnuts": "Saksanpähkinä",
+    "Dark Chocolate (85%)": "Tumma suklaa 85%",
+    "Sweet Potato (Baked)": "Bataatti",
+    "Sardines (in Olive Oil, Drained)": "Sardiini öljyssä",
+    "Coffee (Brewed Black)": "Kahvi (musta)",
+    "Low-Fat Quark": "Maitorahka (rasvaton)",
+    "Oat Drink (Fortified)": "Kaurajuoma",
+    "Edam Cheese (17% Fat)": "Edam-juusto 17%",
+    "Carrot (Raw)": "Porkkana",
+    "Apple": "Omena",
+    "Tomato": "Tomaatti",
+    "Cucumber": "Kurkku",
+  };
+
   for (const f of SEED_FOODS) {
+    const fi = FINNISH_NAMES[f.name];
+    const bilingualName = fi ? `${f.name} / ${fi}` : f.name;
     const nutrientsWithWater: NutrientMap = {
       ...f.nutrients,
       ...(f.nutrients.water === undefined && SEED_WATER_G[f.name] !== undefined
@@ -499,12 +618,15 @@ async function main() {
         : {}),
     };
     const existing = await prisma.foodItem.findFirst({
-      where: { name: f.name, source: "seed" },
+      where: {
+        source: "seed",
+        name: { in: [bilingualName, f.name] },
+      },
     });
     if (!existing) {
       await prisma.foodItem.create({
         data: {
-          name: f.name,
+          name: bilingualName,
           brand: f.brand ?? null,
           source: "seed",
           servingSizeG: f.servingSizeG,
@@ -515,7 +637,10 @@ async function main() {
     } else {
       await prisma.foodItem.update({
         where: { id: existing.id },
-        data: { nutrientsJson: JSON.stringify(nutrientsWithWater) },
+        data: {
+          name: bilingualName,
+          nutrientsJson: JSON.stringify(nutrientsWithWater),
+        },
       });
     }
   }

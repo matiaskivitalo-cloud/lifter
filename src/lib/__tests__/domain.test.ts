@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   computeNutrientRatios,
   getNutrientStatus,
+  normalizeSearchText,
   rebalanceMacroGoals,
   recomputeForLocks,
   scaleNutrients,
@@ -109,6 +110,14 @@ describe("Nutrition helpers", () => {
     assert.equal(res.autoField, "carbs");
     assert.equal(res.goals.carbs, 0);
     assert.equal(res.overflowKcal, 600); // 1200 + 900 - 1500
+  });
+
+  it("normalizes Finnish umlauts for accent-insensitive search", () => {
+    assert.equal(normalizeSearchText("Ruisleipä"), "ruisleipa");
+    assert.equal(normalizeSearchText("Oliiviöljy"), "oliivioljy");
+    assert.equal(normalizeSearchText("Saksanpähkinä"), "saksanpahkina");
+    assert.ok(normalizeSearchText("Rye Bread / Ruisleipä").includes(normalizeSearchText("ruisleipa")));
+    assert.ok(normalizeSearchText("Rye Bread / Ruisleipä").includes(normalizeSearchText("Ruisleipä")));
   });
 });
 

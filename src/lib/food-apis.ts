@@ -96,6 +96,19 @@ function mapOffNutriments(n: Record<string, unknown>): NutrientMap {
   return out;
 }
 
+function formatOffName(p: Record<string, unknown>): string {
+  const en = String(p.product_name_en || "").trim();
+  const fi = String(p.product_name_fi || "").trim();
+  const fallback = String(p.product_name || "").trim();
+  if (en && fi && en.toLowerCase() !== fi.toLowerCase()) {
+    return `${en} / ${fi}`;
+  }
+  if (fallback && fi && fallback.toLowerCase() !== fi.toLowerCase()) {
+    return `${fallback} / ${fi}`;
+  }
+  return en || fi || fallback;
+}
+
 export async function lookupOpenFoodFactsBarcode(
   barcode: string
 ): Promise<ExternalFoodResult | null> {
@@ -113,8 +126,8 @@ export async function lookupOpenFoodFactsBarcode(
     if (!res.ok) return null;
     const data = await res.json();
     if (data?.status !== 1 || !data?.product) return null;
-    const p = data.product;
-    const name = String(p.product_name || p.product_name_en || "").trim();
+    const p = data.product as Record<string, unknown>;
+    const name = formatOffName(p);
     if (!name) return null;
 
     return {
@@ -145,7 +158,7 @@ export async function searchOpenFoodFacts(
     url.searchParams.set("page_size", String(limit));
     url.searchParams.set(
       "fields",
-      "code,product_name,product_name_en,brands,serving_quantity,serving_size,nutriments"
+      "code,product_name,product_name_en,product_name_fi,brands,serving_quantity,serving_size,nutriments"
     );
 
     const res = await fetch(url.toString(), {
@@ -157,7 +170,7 @@ export async function searchOpenFoodFacts(
     const products = Array.isArray(data?.products) ? data.products : [];
     const results: ExternalFoodResult[] = [];
     for (const p of products) {
-      const name = String(p.product_name || p.product_name_en || "").trim();
+      const name = formatOffName(p as Record<string, unknown>);
       if (!name || !p.nutriments) continue;
       results.push({
         externalId: `off:${p.code || name}`,

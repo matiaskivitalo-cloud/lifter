@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { parseNutrientsJson } from "@/lib/nutrients";
+import { normalizeSearchText, parseNutrientsJson } from "@/lib/nutrients";
 import { searchOpenFoodFacts, searchUSDA } from "@/lib/food-apis";
 
 const createFoodSchema = z.object({
@@ -17,21 +17,22 @@ const createFoodSchema = z.object({
 
 export async function GET(req: NextRequest) {
   const q = (req.nextUrl.searchParams.get("q") || "").trim();
+  const qNorm = normalizeSearchText(q);
   const includeExternal = req.nextUrl.searchParams.get("external") === "true";
 
-  const localRows = await prisma.foodItem.findMany({
-    where: q
-      ? {
-          OR: [
-            { name: { contains: q } },
-            { brand: { contains: q } },
-            { barcode: { contains: q } },
-          ],
-        }
-      : undefined,
+  const allLocalRows = await prisma.foodItem.findMany({
     orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
-    take: q ? 30 : 60,
+    take: qNorm ? 500 : 80,
   });
+
+  const localRows = qNorm
+    ? allLocalRows
+        .filter((f) => {
+          const hay = normalizeSearchText(`${f.name} ${f.brand ?? ""} ${f.barcode ?? ""}`);
+          return hay.includes(qNorm);
+        })
+        .slice(0, 40)
+    : allLocalRows;
 
   const local = localRows.map((f) => ({
     ...f,

@@ -68,7 +68,7 @@ export async function estimateIngredientByName(
   const schema = {
     type: "object",
     properties: {
-      name: { type: "string", description: "Clean ingredient or product name." },
+      name: { type: "string", description: "Bilingual name in 'English Name / Suomalainen nimi' format." },
       brand: { type: "string", description: "Brand name if applicable, else empty string." },
       servingSizeG: { type: "number", description: "Typical serving size in grams." },
       servingLabel: { type: "string", description: "Human label e.g. '1 scoop (30g)' or '100g'." },
@@ -86,6 +86,7 @@ export async function estimateIngredientByName(
     `Provide a realistic, comprehensive nutrition profile PER 100 GRAMS for: "${name}".`,
     barcode ? `Barcode context (if known): ${barcode}.` : "",
     "Use standard European/Nordic (NNR) / USDA food composition reference values.",
+    "Always format the `name` field bilingually as 'English Name / Suomalainen nimi' (e.g., 'Karelian Pie / Karjalanpiirakka').",
     "Include calories (kcal), protein, carbs, fiber, sugars, fat breakdown (saturatedFat, monounsaturatedFat, polyunsaturatedFat, transFat, omega3, omega6, cholesterol in mg), vitamins (A/D/K/B7/B9/B12 in µg; C/E/B1/B2/B3/B5/B6/choline in mg), minerals (selenium/iodine in µg; others in mg), and all 9 essential amino acids in g.",
     "Return strictly valid JSON matching the schema.",
   ]
@@ -142,7 +143,7 @@ export async function scanNutritionLabel(
     input: [
       {
         type: "text",
-        text: "Read this nutrition label photo carefully and convert all values to PER 100 GRAMS. Convert European salt (g) to sodium (mg) using salt_g * 393.4 if sodium isn't listed directly. Fill calories (kcal), macros, fats, vitamins, minerals, and amino acids if visible or reliably inferred from the ingredient list. Clearly note any estimated fields.",
+        text: "Read this nutrition label photo carefully and convert all values to PER 100 GRAMS. Format `name` bilingually as 'English Name / Suomalainen nimi'. Convert European salt (g) to sodium (mg) using salt_g * 393.4 if sodium isn't listed directly. Fill calories (kcal), macros, fats, vitamins, minerals, and amino acids if visible or reliably inferred from the ingredient list. Clearly note any estimated fields.",
       },
       {
         type: "image",
@@ -205,7 +206,7 @@ export async function estimatePlatedMeal(
   };
 
   const promptText = [
-    "Identify each distinct food item on this plate, estimate its realistic weight in grams, and provide its full nutrient profile PER 100 GRAMS (macros, fats including omega-3/6, vitamins, minerals, and essential amino acids).",
+    "Identify each distinct food item on this plate, estimate its realistic weight in grams, and provide its full nutrient profile PER 100 GRAMS (macros, fats including omega-3/6, vitamins, minerals, and essential amino acids). Format each item's `name` bilingually as 'English Name / Suomalainen nimi'.",
     userHint ? `Additional hint from the user: "${userHint}"` : "",
     "Be realistic about portion sizes and note any cooking oils/sauces assumed.",
   ]
