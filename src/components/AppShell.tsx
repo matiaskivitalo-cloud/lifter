@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Home,
   Utensils,
@@ -11,14 +12,23 @@ import {
   Sun,
   Moon,
   Settings,
+  Camera,
+  Sparkles,
+  Scale,
+  Droplets,
+  X,
 } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
+import { todayIsoDate } from "@/lib/nutrients";
+import { Toast } from "./Toast";
 
 interface AppShellProps {
   title: string;
   subtitle?: string;
   rightSlot?: React.ReactNode;
+  hideSettingsButton?: boolean;
   onQuickAdd?: () => void;
+  onQuickActionDone?: () => void;
   children: React.ReactNode;
 }
 
@@ -26,14 +36,37 @@ export function AppShell({
   title,
   subtitle,
   rightSlot,
+  hideSettingsButton = false,
   onQuickAdd,
+  onQuickActionDone,
   children,
 }: AppShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const { theme, toggleTheme } = useTheme();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [shellToast, setShellToast] = useState("");
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
+
+  async function addQuickWater() {
+    setSheetOpen(false);
+    await fetch("/api/quick-logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: todayIsoDate(),
+        nutrientKey: "water",
+        label: "Water",
+        amount: 500,
+        unit: "ml",
+      }),
+    });
+    setShellToast("Added +500ml Water");
+    setTimeout(() => setShellToast(""), 2500);
+    onQuickActionDone?.();
+  }
 
   return (
     <div className="min-h-dvh flex flex-col max-w-2xl mx-auto relative">
@@ -59,20 +92,22 @@ export function AppShell({
           <button
             onClick={toggleTheme}
             aria-label="Toggle color mode"
-            className="w-9 h-9 rounded-full surface-pill flex items-center justify-center"
+            className="w-10 h-10 rounded-full surface-pill flex items-center justify-center"
           >
-            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
           </button>
-          <Link
-            href="/settings"
-            aria-label="Settings"
-            className="w-9 h-9 rounded-full surface-pill flex items-center justify-center"
-            style={{
-              color: isActive("/settings") ? "var(--primary)" : "var(--text)",
-            }}
-          >
-            <Settings size={16} />
-          </Link>
+          {!hideSettingsButton && (
+            <Link
+              href="/settings"
+              aria-label="Settings"
+              className="w-10 h-10 rounded-full surface-pill flex items-center justify-center"
+              style={{
+                color: isActive("/settings") ? "var(--primary)" : "var(--text)",
+              }}
+            >
+              <Settings size={17} />
+            </Link>
+          )}
         </div>
       </header>
 
@@ -90,7 +125,7 @@ export function AppShell({
         <div className="max-w-2xl mx-auto px-2 pt-1.5 pb-1 grid grid-cols-5 items-center text-[11px] font-medium">
           <Link
             href="/"
-            className="flex flex-col items-center gap-1 py-1"
+            className="flex flex-col items-center gap-1 py-1.5"
             style={{ color: isActive("/") ? "var(--primary)" : "var(--muted)" }}
           >
             <Home size={20} strokeWidth={isActive("/") ? 2.4 : 1.8} />
@@ -99,7 +134,7 @@ export function AppShell({
 
           <Link
             href="/food"
-            className="flex flex-col items-center gap-1 py-1"
+            className="flex flex-col items-center gap-1 py-1.5"
             style={{ color: isActive("/food") ? "var(--primary)" : "var(--muted)" }}
           >
             <Utensils size={20} strokeWidth={isActive("/food") ? 2.4 : 1.8} />
@@ -107,36 +142,22 @@ export function AppShell({
           </Link>
 
           <div className="flex justify-center">
-            {onQuickAdd ? (
-              <button
-                onClick={onQuickAdd}
-                aria-label="Quick Add"
-                className="w-12 h-12 -mt-5 rounded-full flex items-center justify-center shadow-lg transition-transform active:scale-95"
-                style={{
-                  backgroundColor: "var(--primary)",
-                  color: "var(--on-primary)",
-                }}
-              >
-                <Plus size={24} strokeWidth={2.5} />
-              </button>
-            ) : (
-              <Link
-                href="/food?quick=1"
-                aria-label="Quick Add"
-                className="w-12 h-12 -mt-5 rounded-full flex items-center justify-center shadow-lg transition-transform active:scale-95"
-                style={{
-                  backgroundColor: "var(--primary)",
-                  color: "var(--on-primary)",
-                }}
-              >
-                <Plus size={24} strokeWidth={2.5} />
-              </Link>
-            )}
+            <button
+              onClick={() => setSheetOpen(true)}
+              aria-label="Quick Add"
+              className="w-12 h-12 -mt-5 rounded-full flex items-center justify-center shadow-lg transition-transform active:scale-95"
+              style={{
+                backgroundColor: "var(--primary)",
+                color: "var(--on-primary)",
+              }}
+            >
+              <Plus size={24} strokeWidth={2.5} />
+            </button>
           </div>
 
           <Link
             href="/lift"
-            className="flex flex-col items-center gap-1 py-1"
+            className="flex flex-col items-center gap-1 py-1.5"
             style={{ color: isActive("/lift") ? "var(--primary)" : "var(--muted)" }}
           >
             <Dumbbell size={20} strokeWidth={isActive("/lift") ? 2.4 : 1.8} />
@@ -145,7 +166,7 @@ export function AppShell({
 
           <Link
             href="/stats"
-            className="flex flex-col items-center gap-1 py-1"
+            className="flex flex-col items-center gap-1 py-1.5"
             style={{ color: isActive("/stats") ? "var(--primary)" : "var(--muted)" }}
           >
             <TrendingUp size={20} strokeWidth={isActive("/stats") ? 2.4 : 1.8} />
@@ -153,6 +174,106 @@ export function AppShell({
           </Link>
         </div>
       </nav>
+
+      {/* Unified Quick Action Bottom Sheet (identical across every tab) */}
+      {sheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 pb-5"
+          onClick={() => setSheetOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bento-card p-4 space-y-2.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-center pb-1">
+              <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "var(--border)" }} />
+            </div>
+            <div className="flex items-center justify-between pb-1">
+              <span className="text-sm font-bold">Quick Action</span>
+              <button
+                type="button"
+                onClick={() => setSheetOpen(false)}
+                aria-label="Close quick actions"
+                className="w-9 h-9 rounded-full surface-pill flex items-center justify-center"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSheetOpen(false);
+                if (onQuickAdd) {
+                  onQuickAdd();
+                } else {
+                  router.push("/food?quick=1");
+                }
+              }}
+              className="w-full min-h-[46px] px-4 rounded-xl flex items-center gap-3 text-sm font-bold"
+              style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+            >
+              <Utensils size={18} /> Log Food
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSheetOpen(false);
+                  router.push("/food?barcode=1");
+                }}
+                className="min-h-[44px] px-3 rounded-xl surface-pill flex items-center justify-center gap-2 text-xs font-semibold"
+              >
+                <Camera size={16} /> Scan Barcode
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSheetOpen(false);
+                  router.push("/food?ai=label");
+                }}
+                className="min-h-[44px] px-3 rounded-xl surface-pill flex items-center justify-center gap-2 text-xs font-semibold"
+              >
+                <Sparkles size={16} /> AI Food Scan
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={addQuickWater}
+                className="min-h-[44px] px-3 rounded-xl surface-pill flex items-center justify-center gap-2 text-xs font-semibold"
+              >
+                <Droplets size={16} /> +500 ml Water
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSheetOpen(false);
+                  router.push("/?weigh=1");
+                }}
+                className="min-h-[44px] px-3 rounded-xl surface-pill flex items-center justify-center gap-2 text-xs font-semibold"
+              >
+                <Scale size={16} /> Log Weight
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSheetOpen(false);
+                router.push("/lift");
+              }}
+              className="w-full min-h-[44px] px-4 rounded-xl surface-pill flex items-center gap-3 text-sm font-semibold"
+            >
+              <Dumbbell size={18} /> Start / Resume Workout
+            </button>
+          </div>
+        </div>
+      )}
+
+      <Toast message={shellToast} />
     </div>
   );
 }

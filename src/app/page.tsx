@@ -1,27 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Droplets,
   Dumbbell,
   Footprints,
-  Plus,
   Scale,
   Sparkles,
   Zap,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ProgressRing, Sparkline } from "@/components/Charts";
+import { Toast } from "@/components/Toast";
 import { shiftIsoDate, todayIsoDate } from "@/lib/nutrients";
 
 interface DashboardData {
   date: string;
   totals: Record<string, number>;
+  hydration?: {
+    loggedWaterMl: number;
+    foodWaterMl: number;
+    totalWaterMl: number;
+  };
   macroGoals: {
     calories: number;
     protein: number;
@@ -34,7 +40,7 @@ interface DashboardData {
     stepGoal: number;
   } | null;
   rdiCoveragePct: number;
-  ulExceeded: Array<{ key: string; name: string; amount: number; unit: string; upperLimit: number | null }>;
+  ulExceeded: Array<{ key: string; name: string; amount: number; unit: string; upperLimit: number | null; ulExcess?: number }>;
   lowNutrientsCount: number;
   weight: {
     latest: { date: string; value: number; avg: number } | null;
@@ -49,6 +55,7 @@ interface DashboardData {
     sleepMinutes: number | null;
     restingHr: number | null;
   } | null;
+  completedToday?: boolean;
   activeSession: {
     id: string;
     name: string;
@@ -62,14 +69,15 @@ interface DashboardData {
   } | null;
 }
 
-export default function TodayPage() {
+function TodayPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [date, setDate] = useState(todayIsoDate());
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showWeighModal, setShowWeighModal] = useState(false);
   const [weightInput, setWeightInput] = useState("");
-  const [showQuickSheet, setShowQuickSheet] = useState(false);
+  const [toast, setToast] = useState("");
 
   const load = useCallback(async (targetDate: string) => {
     setLoading(true);
@@ -90,12 +98,25 @@ export default function TodayPage() {
     load(date);
   }, [date, load]);
 
+  useEffect(() => {
+    if (searchParams.get("weigh") === "1") {
+      setWeightInput(data?.weight.latest ? String(data.weight.latest.value) : "");
+      setShowWeighModal(true);
+    }
+  }, [searchParams, data?.weight.latest]);
+
+  function flash(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2500);
+  }
+
   async function logQuick(nutrientKey: string, label: string, amount: number, unit: string) {
     await fetch("/api/quick-logs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ date, nutrientKey, label, amount, unit }),
     });
+    flash(`Added +${amount} ${unit} ${label}`);
     load(date);
   }
 
@@ -110,6 +131,7 @@ export default function TodayPage() {
     });
     setWeightInput("");
     setShowWeighModal(false);
+    flash(`Saved weight: ${val.toFixed(1)} kg`);
     load(date);
   }
 
@@ -136,29 +158,32 @@ export default function TodayPage() {
   const water = Math.round(data?.totals.water ?? 0);
   const creatine = Math.round((data?.totals.creatine ?? 0) * 10) / 10;
 
-  const isToday = date === todayIsoDate();
+  const today = todayIsoDate();
+  const isToday = date === today;
+  const isYesterday = date === shiftIsoDate(today, -1);
+  const heading = isToday ? "Today" : isYesterday ? "Yesterday" : date;
 
   return (
     <AppShell
-      title="Today"
+      title={heading}
       subtitle={date}
-      onQuickAdd={() => setShowQuickSheet(true)}
+      onQuickActionDone={() => load(date)}
       rightSlot={
         <div className="flex items-center surface-pill rounded-full">
           <button
             onClick={() => setDate(shiftIsoDate(date, -1))}
-            className="w-8 h-8 flex items-center justify-center"
+            className="w-10 h-10 flex items-center justify-center"
             aria-label="Previous day"
           >
-            <ChevronLeft size={15} />
+            <ChevronLeft size={16} />
           </button>
           <button
             onClick={() => setDate(shiftIsoDate(date, 1))}
             disabled={isToday}
-            className="w-8 h-8 flex items-center justify-center disabled:opacity-30"
+            className="w-10 h-10 flex items-center justify-center disabled:opacity-30"
             aria-label="Next day"
           >
-            <ChevronRight size={15} />
+            <ChevronRight size={16} />
           </button>
         </div>
       }
@@ -193,58 +218,128 @@ export default function TodayPage() {
           )}
 
           {/* Hero Bento Card: Calories & Macros */}
-          <section className="bento-card p-4 flex items-center gap-4">
-            <ProgressRing
-              pct={calPct}
-              size={104}
-              stroke={9}
-              color={cal > calGoal ? "var(--status-ul)" : "var(--primary)"}
-              label={cal.toLocaleString()}
-              sublabel={`of ${calGoal}`}
-            />
-            <div className="flex-1 space-y-2.5 min-w-0">
-              <div className="flex items-baseline justify-between">
-                <span className="text-xs font-semibold">Calories</span>
-                <span className="text-[11px] font-mono tabular-nums" style={{ color: "var(--muted)" }}>
-                  {cal > calGoal ? `${cal - calGoal} over` : `${remaining} left`}
-                </span>
-              </div>
+          <section className="bento-card p-4 space-y-3">
+            <div className="flex items-center gap-4">
+              <ProgressRing
+                pct={calPct}
+                size={104}
+                stroke={9}
+                color={cal > calGoal ? "var(--status-ul)" : "var(--primary)"}
+                label={cal.toLocaleString()}
+                sublabel={`of ${calGoal}`}
+              />
+              <div className="flex-1 space-y-2.5 min-w-0">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xs font-semibold">Calories</span>
+                  <span className="text-[11px] font-mono tabular-nums" style={{ color: "var(--muted)" }}>
+                    {cal > calGoal ? `${cal - calGoal} over` : `${remaining} left`}
+                  </span>
+                </div>
 
-              {[
-                ["Protein", protein, data?.macroGoals.protein ?? 170, "g"],
-                ["Carbs", carbs, data?.macroGoals.carbs ?? 290, "g"],
-                ["Fat", fat, data?.macroGoals.fat ?? 80, "g"],
-              ].map(([label, val, goal, unit]) => {
-                const v = Number(val);
-                const g = Number(goal);
-                const pct = g > 0 ? Math.min(100, (v / g) * 100) : 0;
-                return (
-                  <div key={String(label)} className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span style={{ color: "var(--muted)" }}>{label}</span>
-                      <span className="font-mono tabular-nums font-semibold">
-                        {v} / {g}
-                        {unit}
-                      </span>
-                    </div>
-                    <div
-                      className="h-1.5 rounded-full overflow-hidden"
-                      style={{ backgroundColor: "var(--surface)" }}
-                    >
+                {[
+                  ["Protein", protein, data?.macroGoals.protein ?? 170, "g"],
+                  ["Carbs", carbs, data?.macroGoals.carbs ?? 290, "g"],
+                  ["Fat", fat, data?.macroGoals.fat ?? 80, "g"],
+                ].map(([label, val, goal, unit]) => {
+                  const v = Number(val);
+                  const g = Number(goal);
+                  const pct = g > 0 ? Math.min(100, (v / g) * 100) : 0;
+                  return (
+                    <div key={String(label)} className="space-y-1">
+                      <div className="flex justify-between text-[11px]">
+                        <span style={{ color: "var(--muted)" }}>{label}</span>
+                        <span className="font-mono tabular-nums font-semibold">
+                          {v} / {g}
+                          {unit}
+                        </span>
+                      </div>
                       <div
-                        className="h-full rounded-full transition-all"
-                        style={{
-                          width: `${pct}%`,
-                          backgroundColor: "var(--primary)",
-                          opacity: pct >= 100 ? 1 : 0.8,
-                        }}
-                      />
+                        className="h-1.5 rounded-full overflow-hidden"
+                        style={{ backgroundColor: "var(--surface)" }}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${pct}%`,
+                            backgroundColor: "var(--primary)",
+                            opacity: pct >= 100 ? 1 : 0.8,
+                          }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Link
+                href="/food?quick=1"
+                className="flex-1 min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center"
+                style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+              >
+                + Log Food
+              </Link>
+              <Link
+                href="/food?tab=rdi"
+                className="px-3.5 min-h-[40px] rounded-xl surface-pill text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                RDI{" "}
+                <span
+                  className="font-mono font-bold"
+                  style={{
+                    color:
+                      (data?.rdiCoveragePct ?? 0) >= 85
+                        ? "var(--status-ok)"
+                        : (data?.rdiCoveragePct ?? 0) >= 50
+                        ? "var(--text)"
+                        : "var(--status-low)",
+                  }}
+                >
+                  {data?.rdiCoveragePct ?? 0}%
+                </span>
+              </Link>
             </div>
           </section>
+
+          {/* Compact Quick Log Strip */}
+          <div className="grid grid-cols-3 gap-2 text-xs">
+            <button
+              onClick={() => logQuick("water", "Water", 500, "ml")}
+              className="bento-card min-h-[64px] py-2.5 px-2 flex flex-col items-center justify-center gap-1 active:scale-95 transition-transform"
+            >
+              <Droplets size={16} />
+              <span className="font-semibold text-[11px]">+500 ml Water</span>
+              <span className="text-[10px] font-mono" style={{ color: "var(--muted)" }}>
+                {water} / {data?.macroGoals.water ?? 3000}
+              </span>
+            </button>
+
+            <button
+              onClick={() => logQuick("creatine", "Creatine", 5, "g")}
+              className="bento-card min-h-[64px] py-2.5 px-2 flex flex-col items-center justify-center gap-1 active:scale-95 transition-transform"
+            >
+              <Zap size={16} />
+              <span className="font-semibold text-[11px]">+5 g Creatine</span>
+              <span
+                className="text-[10px] font-mono"
+                style={{ color: creatine >= 5 ? "var(--status-ok)" : "var(--muted)" }}
+              >
+                {creatine} g today
+              </span>
+            </button>
+
+            <Link
+              href="/food?ai=label"
+              className="bento-card min-h-[64px] py-2.5 px-2 flex flex-col items-center justify-center gap-1"
+            >
+              <Sparkles size={16} />
+              <span className="font-semibold text-[11px]">AI Food</span>
+              <span className="text-[10px]" style={{ color: "var(--muted)" }}>
+                Scan / Estimate
+              </span>
+            </Link>
+          </div>
 
           {/* 2-Column Bento Row: Weight + Next/Active Workout */}
           <div className="grid grid-cols-2 gap-3">
@@ -271,18 +366,16 @@ export default function TodayPage() {
                     </span>
                   </>
                 ) : (
-                  <span className="text-sm font-semibold">Log Weight</span>
+                  <span className="text-sm font-semibold">Tap to log</span>
                 )}
               </div>
-              <Sparkline values={(data?.weight.sparkline || []).map((p) => p.avg)} />
+              {data?.weight.sparkline && data.weight.sparkline.length >= 2 && (
+                <Sparkline values={data.weight.sparkline.map((p) => p.avg)} />
+              )}
               <div className="text-[11px] font-mono" style={{ color: "var(--muted)" }}>
                 {data?.weight.latest
-                  ? `Trend ${data.weight.latest.avg.toFixed(1)} kg${
-                      data.weight.delta7d !== null
-                        ? ` (${data.weight.delta7d >= 0 ? "+" : ""}${data.weight.delta7d})`
-                        : ""
-                    }`
-                  : "Tap to add entry"}
+                  ? `Trend ${data.weight.latest.avg.toFixed(1)} kg • Tap to edit`
+                  : "Track daily weigh-in"}
               </div>
             </button>
 
@@ -290,8 +383,23 @@ export default function TodayPage() {
             <div className="bento-card p-3.5 flex flex-col justify-between gap-2">
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium" style={{ color: "var(--muted)" }}>
-                    {data?.activeSession ? "In Progress" : "Up Next"}
+                  <span
+                    className="text-[11px] font-medium flex items-center gap-1"
+                    style={{
+                      color: data?.completedToday && !data?.activeSession
+                        ? "var(--status-ok)"
+                        : "var(--muted)",
+                    }}
+                  >
+                    {data?.activeSession ? (
+                      "In Progress"
+                    ) : data?.completedToday ? (
+                      <>
+                        <CheckCircle2 size={12} /> Done • Next
+                      </>
+                    ) : (
+                      "Up Next"
+                    )}
                   </span>
                   <Dumbbell size={14} style={{ color: "var(--muted)" }} />
                 </div>
@@ -310,7 +418,7 @@ export default function TodayPage() {
               {data?.activeSession ? (
                 <Link
                   href={`/lift/${data.activeSession.id}`}
-                  className="w-full py-2 rounded-xl text-center text-xs font-bold"
+                  className="w-full min-h-[40px] rounded-xl flex items-center justify-center text-xs font-bold"
                   style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
                 >
                   Resume
@@ -318,7 +426,7 @@ export default function TodayPage() {
               ) : data?.nextTemplate ? (
                 <button
                   onClick={() => startTemplate(data.nextTemplate!.id)}
-                  className="w-full py-2 rounded-xl text-xs font-bold"
+                  className="w-full min-h-[40px] rounded-xl text-xs font-bold"
                   style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
                 >
                   Start Lift
@@ -326,7 +434,7 @@ export default function TodayPage() {
               ) : (
                 <Link
                   href="/lift"
-                  className="w-full py-2 rounded-xl text-center text-xs font-bold"
+                  className="w-full min-h-[40px] rounded-xl flex items-center justify-center text-xs font-bold"
                   style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
                 >
                   Open Lift
@@ -350,7 +458,7 @@ export default function TodayPage() {
                   color="var(--primary)"
                   label={
                     data?.healthMetric?.steps
-                      ? `${Math.round(data.healthMetric.steps / 1000 * 10) / 10}k`
+                      ? `${Math.round((data.healthMetric.steps / 1000) * 10) / 10}k`
                       : "—"
                   }
                   sublabel="steps"
@@ -376,84 +484,9 @@ export default function TodayPage() {
               </div>
               <Link
                 href="/settings#health-sync"
-                className="px-3 py-1.5 rounded-xl surface-pill text-[11px] font-semibold shrink-0"
+                className="px-3.5 min-h-[38px] rounded-xl surface-pill text-[11px] font-semibold shrink-0 flex items-center"
               >
                 {data?.healthMetric ? "Sync Info" : "Setup"}
-              </Link>
-            </div>
-          </section>
-
-          {/* Daily RDI Coverage + Quick Logs Bento Card */}
-          <section className="bento-card p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-sm font-bold">Daily RDI Coverage</div>
-                <div className="text-[11px]" style={{ color: "var(--muted)" }}>
-                  NNR 2023 vitamins &amp; minerals •{" "}
-                  <span style={{ color: "var(--status-low)" }}>
-                    {data?.lowNutrientsCount ?? 0} low
-                  </span>
-                  {data && data.ulExceeded.length > 0 && (
-                    <>
-                      {" • "}
-                      <span style={{ color: "var(--status-ul)" }}>
-                        {data.ulExceeded.length} over UL
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-              <Link
-                href="/food?tab=rdi"
-                className="text-lg font-bold tabular-nums"
-                style={{
-                  color:
-                    (data?.rdiCoveragePct ?? 0) >= 85
-                      ? "var(--status-ok)"
-                      : (data?.rdiCoveragePct ?? 0) >= 50
-                      ? "var(--text)"
-                      : "var(--status-low)",
-                }}
-              >
-                {data?.rdiCoveragePct ?? 0}%
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <button
-                onClick={() => logQuick("water", "Water", 500, "ml")}
-                className="surface-pill rounded-xl py-2.5 px-2 flex flex-col items-center gap-1 active:scale-95 transition-transform"
-              >
-                <Droplets size={15} />
-                <span className="font-semibold">+500ml</span>
-                <span className="text-[10px] font-mono" style={{ color: "var(--muted)" }}>
-                  {water} / {data?.macroGoals.water ?? 3000}ml
-                </span>
-              </button>
-
-              <button
-                onClick={() => logQuick("creatine", "Creatine", 5, "g")}
-                className="surface-pill rounded-xl py-2.5 px-2 flex flex-col items-center gap-1 active:scale-95 transition-transform"
-              >
-                <Zap size={15} />
-                <span className="font-semibold">+5g Creatine</span>
-                <span
-                  className="text-[10px] font-mono"
-                  style={{ color: creatine >= 5 ? "var(--status-ok)" : "var(--muted)" }}
-                >
-                  {creatine}g today
-                </span>
-              </button>
-
-              <Link
-                href="/food?quick=1"
-                className="surface-pill rounded-xl py-2.5 px-2 flex flex-col items-center gap-1"
-              >
-                <Sparkles size={15} />
-                <span className="font-semibold">AI Food</span>
-                <span className="text-[10px]" style={{ color: "var(--muted)" }}>
-                  Scan / Log
-                </span>
               </Link>
             </div>
           </section>
@@ -479,13 +512,13 @@ export default function TodayPage() {
               <button
                 type="button"
                 onClick={() => setShowWeighModal(false)}
-                className="py-2.5 rounded-xl surface-pill text-xs font-semibold"
+                className="min-h-[42px] rounded-xl surface-pill text-xs font-semibold"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="py-2.5 rounded-xl text-xs font-bold"
+                className="min-h-[42px] rounded-xl text-xs font-bold"
                 style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
               >
                 Save kg
@@ -495,55 +528,15 @@ export default function TodayPage() {
         </div>
       )}
 
-      {/* Center + Quick Action Sheet */}
-      {showQuickSheet && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3"
-          onClick={() => setShowQuickSheet(false)}
-        >
-          <div
-            className="w-full max-w-md bento-card p-4 space-y-2.5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="text-xs font-bold text-center pb-1" style={{ color: "var(--muted)" }}>
-              Quick Action
-            </div>
-            <Link
-              href="/food?quick=1"
-              onClick={() => setShowQuickSheet(false)}
-              className="w-full py-3 px-4 rounded-xl surface-pill flex items-center gap-3 text-sm font-semibold"
-            >
-              <Plus size={18} /> Log Food / Barcode / Gemini AI
-            </Link>
-            <button
-              onClick={() => {
-                setShowQuickSheet(false);
-                setShowWeighModal(true);
-              }}
-              className="w-full py-3 px-4 rounded-xl surface-pill flex items-center gap-3 text-sm font-semibold"
-            >
-              <Scale size={18} /> Log Body Weight
-            </button>
-            <button
-              onClick={() => {
-                setShowQuickSheet(false);
-                logQuick("water", "Water", 500, "ml");
-              }}
-              className="w-full py-3 px-4 rounded-xl surface-pill flex items-center gap-3 text-sm font-semibold"
-            >
-              <Droplets size={18} /> Add 500ml Water
-            </button>
-            <Link
-              href="/lift"
-              onClick={() => setShowQuickSheet(false)}
-              className="w-full py-3 px-4 rounded-xl flex items-center gap-3 text-sm font-bold"
-              style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
-            >
-              <Dumbbell size={18} /> Start / Resume Workout
-            </Link>
-          </div>
-        </div>
-      )}
+      <Toast message={toast} />
     </AppShell>
+  );
+}
+
+export default function TodayPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-center">Loading today...</div>}>
+      <TodayPageInner />
+    </Suspense>
   );
 }
