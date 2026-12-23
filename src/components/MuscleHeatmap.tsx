@@ -80,12 +80,12 @@ export function MuscleHeatmap({ volume }: { volume: Record<string, number> }) {
             {/* Head */}
             <circle cx="60" cy="20" r="13" fill="var(--surface)" stroke="var(--border)" />
             {/* Traps */}
-            <path d="M40 36 L60 30 L80 36 L72 52 L48 52 Z" {...fillFor("traps")} />
+            <path d="M40 36 L60 30 L80 36 L74 46 L46 46 Z" {...fillFor("traps")} />
             {/* Shoulders */}
             <ellipse cx="30" cy="50" rx="8" ry="11" {...fillFor("shoulders")} />
             <ellipse cx="90" cy="50" rx="8" ry="11" {...fillFor("shoulders")} />
             {/* Back / Lats */}
-            <path d="M39 48 L81 48 L74 96 L46 96 Z" {...fillFor("back")} />
+            <path d="M39 49 L81 49 L74 96 L46 96 Z" {...fillFor("back")} />
             {/* Triceps */}
             <rect x="20" y="63" width="11" height="25" rx="5" {...fillFor("triceps")} />
             <rect x="89" y="63" width="11" height="25" rx="5" {...fillFor("triceps")} />
@@ -108,17 +108,30 @@ export function MuscleHeatmap({ volume }: { volume: Record<string, number> }) {
         </div>
       </div>
 
-      {/* Breakdown Bars */}
+      {/* Breakdown Bars with Weekly Volume Landmarks */}
       <div className="space-y-2">
         {sorted.map((m) => {
           const sets = volume[m] ?? 0;
           const pct = Math.min(100, (sets / maxSets) * 100);
+          const band =
+            sets <= 0
+              ? { label: "Untrained", color: "var(--muted)" }
+              : sets < 8
+              ? { label: "Low", color: "var(--status-low)" }
+              : sets <= 16
+              ? { label: "Optimal", color: "var(--status-ok)" }
+              : { label: "High", color: "var(--status-mid)" };
           return (
             <div key={m} className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span>{MUSCLE_LABELS[m] || m}</span>
+              <div className="flex justify-between items-center text-xs">
+                <span className="flex items-center gap-2">
+                  <span>{MUSCLE_LABELS[m] || m}</span>
+                  <span className="text-[10px] font-medium" style={{ color: band.color }}>
+                    {band.label}
+                  </span>
+                </span>
                 <span className="font-mono tabular-nums" style={{ color: sets > 0 ? "var(--text)" : "var(--muted)" }}>
-                  {sets} sets
+                  {sets} {sets === 1 ? "set" : "sets"}
                 </span>
               </div>
               <div

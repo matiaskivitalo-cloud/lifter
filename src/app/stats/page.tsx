@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Edit2, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { CalorieBarChart, DualWeightChart, LineTrendChart } from "@/components/Charts";
+import { Toast } from "@/components/Toast";
 
 interface AnalyticsData {
   rangeDays: number;
@@ -28,27 +30,77 @@ interface AnalyticsData {
   }>;
 }
 
+interface WeightRow {
+  id: string;
+  date: string;
+  weightKg: number;
+}
+
 export default function StatsPage() {
   const [range, setRange] = useState<30 | 90 | 365>(90);
   const [exerciseId, setExerciseId] = useState("");
   const [metric, setMetric] = useState<"est1rm" | "heaviestKg" | "totalVolumeKg">("est1rm");
   const [data, setData] = useState<AnalyticsData | null>(null);
+  const [weightLogs, setWeightLogs] = useState<WeightRow[]>([]);
+  const [editingWeightId, setEditingWeightId] = useState<string | null>(null);
+  const [editingWeightVal, setEditingWeightVal] = useState("");
+  const [toast, setToast] = useState<{ message: string; onUndo?: () => void }>({ message: "" });
 
   const load = useCallback(async (r: number, exId: string) => {
     const url = `/api/analytics?range=${r}${exId ? `&exerciseId=${encodeURIComponent(exId)}` : ""}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const json: AnalyticsData = await res.json();
+    const [aRes, wRes] = await Promise.all([fetch(url), fetch("/api/weight")]);
+    if (aRes.ok) {
+      const json: AnalyticsData = await aRes.json();
       setData(json);
       if (!exId && json.selectedExerciseId) {
         setExerciseId(json.selectedExerciseId);
       }
+    }
+    if (wRes.ok) {
+      setWeightLogs((await wRes.json()).logs || []);
     }
   }, []);
 
   useEffect(() => {
     load(range, exerciseId);
   }, [range, exerciseId, load]);
+
+  function flash(message: string, onUndo?: () => void) {
+    setToast({ message, onUndo });
+    setTimeout(() => {
+      setToast((c) => (c.message === message ? { message: "" } : c));
+    }, onUndo ? 5000 : 2500);
+  }
+
+  async function saveWeightEdit(row: WeightRow) {
+    const val = Number(editingWeightVal);
+    if (!Number.isFinite(val) || val < 20) {
+      setEditingWeightId(null);
+      return;
+    }
+    await fetch("/api/weight", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ date: row.date, weightKg: val }),
+    });
+    setEditingWeightId(null);
+    flash(`Updated ${row.date} to ${val.toFixed(1)} kg`);
+    load(range, exerciseId);
+  }
+
+  async function deleteWeight(row: WeightRow) {
+    await fetch(`/api/weight?id=${row.id}`, { method: "DELETE" });
+    load(range, exerciseId);
+    flash(`Deleted weigh-in (${row.date})`, async () => {
+      await fetch("/api/weight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date: row.date, weightKg: row.weightKg }),
+      });
+      setToast({ message: "" });
+      load(range, exerciseId);
+    });
+  }
 
   const strengthPoints = (data?.strengthSeries || []).map((p) => ({
     label: p.date,
@@ -72,7 +124,7 @@ export default function StatsPage() {
             <button
               key={r}
               onClick={() => setRange(r)}
-              className="px-2.5 py-1 rounded-full"
+              className="px-3 min-h-[34px] rounded-full"
               style={
                 range === r
                   ? { backgroundColor: "var(--primary)", color: "var(--on-primary)" }
@@ -92,7 +144,7 @@ export default function StatsPage() {
           <select
             value={exerciseId}
             onChange={(e) => setExerciseId(e.target.value)}
-            className="rounded-xl px-2.5 py-1.5 text-xs max-w-[180px]"
+            className="rounded-xl px-2.5 min-h-[36px] text-xs max-w-[180px]"
           >
             {(data?.exercises || []).map((ex) => (
               <option key={ex.id} value={ex.id}>
@@ -113,7 +165,7 @@ export default function StatsPage() {
             <button
               key={id}
               onClick={() => setMetric(id)}
-              className="py-1.5 rounded-lg"
+              className="min-h-[34px] rounded-lg"
               style={
                 metric === id
                   ? { backgroundColor: "var(--primary)", color: "var(--on-primary)" }
@@ -145,6 +197,86 @@ export default function StatsPage() {
         </div>
         <DualWeightChart data={data?.weightSeries || []} />
       </section>
+
+      {/* Weigh-In History (Editable & Deletable with Undo) */}
+      {weightLogs.length > 0 && (
+        <section className="bento-card p-4 space-y-2.5">
+          <h2 className="text-sm font-bold">Recent Weigh-Ins</h2>
+          <div className="space-y-1.5">
+            {weightLogs.slice(0, 10).map((row) => (
+              <div
+                key={row.id}
+                className="surface-pill rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+              >
+                {editingWeightId === row.id ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      saveWeightEdit(row);
+                    }}
+                    className="flex items-center gap-2 flex-1"
+                  >
+                    <span className="font-mono" style={{ color: "var(--muted)" }}>
+                      {row.date}
+                    </span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={editingWeightVal}
+                      onChange={(e) => setEditingWeightVal(e.target.value)}
+                      autoFocus
+                      className="w-20 min-h-[36px] rounded-lg px-2 text-center font-mono"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 min-h-[36px] rounded-lg text-xs font-bold"
+                      style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingWeightId(null)}
+                      className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
+                      aria-label="Cancel"
+                    >
+                      <X size={13} />
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <span className="font-mono" style={{ color: "var(--muted)" }}>
+                      {row.date}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold">{row.weightKg.toFixed(1)} kg</span>
+                      <button
+                        onClick={() => {
+                          setEditingWeightId(row.id);
+                          setEditingWeightVal(String(row.weightKg));
+                        }}
+                        aria-label={`Edit weigh-in ${row.date}`}
+                        className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
+                        style={{ color: "var(--muted)" }}
+                      >
+                        <Edit2 size={13} />
+                      </button>
+                      <button
+                        onClick={() => deleteWeight(row)}
+                        aria-label={`Delete weigh-in ${row.date}`}
+                        className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
+                        style={{ color: "var(--muted)" }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Calories & Macros Over Time */}
       <section className="bento-card p-4 space-y-2.5">
@@ -196,6 +328,12 @@ export default function StatsPage() {
           {data?.adaptiveTdee.hint}
         </p>
       </section>
+
+      <Toast
+        message={toast.message}
+        onUndo={toast.onUndo}
+        onDismiss={() => setToast({ message: "" })}
+      />
     </AppShell>
   );
 }

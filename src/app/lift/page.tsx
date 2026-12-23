@@ -222,11 +222,11 @@ export default function LiftPage() {
                 <Plus size={13} /> Template
               </button>
               <button
-                onClick={() => startSession(undefined, "Empty Workout")}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold"
+                onClick={() => startSession(undefined, "Quick Workout")}
+                className="px-3.5 min-h-[38px] rounded-xl text-xs font-bold"
                 style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
               >
-                Empty
+                + Quick
               </button>
             </div>
           </div>
@@ -308,8 +308,9 @@ export default function LiftPage() {
                 <div className="min-w-0">
                   <div className="text-sm font-bold truncate">{s.name}</div>
                   <div className="text-[11px]" style={{ color: "var(--muted)" }}>
-                    {s.completedAt ? new Date(s.completedAt).toLocaleDateString() : ""} •{" "}
-                    {s.exercises.length} exercises • {s.completedSets} sets
+                    {s.completedAt ? s.completedAt.slice(0, 10) : ""} •{" "}
+                    {s.exercises.length} {s.exercises.length === 1 ? "exercise" : "exercises"} •{" "}
+                    {s.completedSets} {s.completedSets === 1 ? "set" : "sets"}
                   </div>
                 </div>
                 <div className="text-right shrink-0">
@@ -346,7 +347,8 @@ export default function LiftPage() {
             </button>
           </div>
 
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          <div className="relative">
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 pr-6">
             <button
               onClick={() => setMuscleFilter("")}
               className="px-3 py-1 rounded-full text-[11px] font-medium shrink-0 surface-pill"
@@ -364,6 +366,13 @@ export default function LiftPage() {
                 {m}
               </button>
             ))}
+            </div>
+            <div
+              className="pointer-events-none absolute right-0 top-0 bottom-1 w-8"
+              style={{
+                background: "linear-gradient(to left, var(--bg), transparent)",
+              }}
+            />
           </div>
 
           <div className="space-y-2">
