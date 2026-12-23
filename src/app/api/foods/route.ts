@@ -21,8 +21,8 @@ export async function GET(req: NextRequest) {
   const includeExternal = req.nextUrl.searchParams.get("external") === "true";
 
   const allLocalRows = await prisma.foodItem.findMany({
-    orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
-    take: qNorm ? 500 : 80,
+    orderBy: [{ isFavorite: "desc" }, { name: "asc" }],
+    take: qNorm ? 1000 : 300,
   });
 
   const localRows = qNorm
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
           const hay = normalizeSearchText(`${f.name} ${f.brand ?? ""} ${f.barcode ?? ""}`);
           return hay.includes(qNorm);
         })
-        .slice(0, 40)
+        .slice(0, 60)
     : allLocalRows;
 
   const local = localRows.map((f) => ({

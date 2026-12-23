@@ -283,6 +283,26 @@ export function shiftIsoDate(dateStr: string, deltaDays: number): string {
 }
 
 /**
+ * Formats an ISO date ("YYYY-MM-DD" or ISO timestamp) as "DD MM YYYY".
+ */
+export function formatDisplayDate(input: string | null | undefined): string {
+  if (!input) return "";
+  const m = String(input).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(input);
+  return `${m[3]} ${m[2]} ${m[1]}`;
+}
+
+/**
+ * Formats an ISO date ("YYYY-MM-DD" or ISO timestamp) as "DD MM" for compact chart labels.
+ */
+export function formatShortDate(input: string | null | undefined): string {
+  if (!input) return "";
+  const m = String(input).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(input);
+  return `${m[3]} ${m[2]}`;
+}
+
+/**
  * Lowercases and strips diacritics (e.g., ä -> a, ö -> o, å -> a) so Finnish
  * and English food searches work with or without umlauts.
  */

@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDisplayDate, formatShortDate } from "@/lib/nutrients";
+
 export function ProgressRing({
   pct,
   size = 96,
@@ -183,12 +185,12 @@ export function LineTrendChart({
       {pts.map((p, i) => (
         <g key={i}>
           <circle cx={p.x} cy={p.y} r="3.5" fill={color}>
-            <title>{`${p.label}: ${p.value}${unit}`}</title>
+            <title>{`${formatDisplayDate(p.label)}: ${p.value}${unit}`}</title>
           </circle>
         </g>
       ))}
       <text x={padX} y={height - 2} fontSize="10" fill="var(--muted)">
-        {data[0].label.slice(5)}
+        {formatShortDate(data[0].label)}
       </text>
       {data.length > 1 && (
         <text
@@ -198,7 +200,7 @@ export function LineTrendChart({
           fill="var(--muted)"
           textAnchor="end"
         >
-          {data[data.length - 1].label.slice(5)}
+          {formatShortDate(data[data.length - 1].label)}
         </text>
       )}
     </svg>
@@ -279,15 +281,15 @@ export function DualWeightChart({
       )}
       {rawPts.map((p, i) => (
         <circle key={i} cx={p.x} cy={p.y} r="2.5" fill="var(--muted)">
-          <title>{`${data[i].date}: ${data[i].value} kg (7d avg ${data[i].avg} kg)`}</title>
+          <title>{`${formatDisplayDate(data[i].date)}: ${data[i].value} kg (7d avg ${data[i].avg} kg)`}</title>
         </circle>
       ))}
       <text x={padX} y={height - 2} fontSize="10" fill="var(--muted)">
-        {data[0].date.slice(5)}
+        {formatShortDate(data[0].date)}
       </text>
       {data.length > 1 && (
         <text x={w - padX} y={height - 2} fontSize="10" fill="var(--muted)" textAnchor="end">
-          {data[data.length - 1].date.slice(5)}
+          {formatShortDate(data[data.length - 1].date)}
         </text>
       )}
     </svg>
@@ -354,7 +356,7 @@ export function CalorieBarChart({
             fill={overGoal ? "var(--status-low)" : "var(--primary)"}
             opacity={overGoal ? 0.9 : 0.85}
           >
-            <title>{`${d.date}: ${d.calories} kcal`}</title>
+            <title>{`${formatDisplayDate(d.date)}: ${d.calories} kcal`}</title>
           </rect>
         );
       })}
@@ -381,15 +383,15 @@ export function CalorieBarChart({
       </text>
       {data.length === 1 ? (
         <text x={startX + barW / 2} y={height - 4} fontSize="10" fill="var(--muted)" textAnchor="middle">
-          {data[0].date.slice(5)}
+          {formatShortDate(data[0].date)}
         </text>
       ) : (
         <>
           <text x={padLeft} y={height - 4} fontSize="10" fill="var(--muted)">
-            {data[0].date.slice(5)}
+            {formatShortDate(data[0].date)}
           </text>
           <text x={w - padRight} y={height - 4} fontSize="10" fill="var(--muted)" textAnchor="end">
-            {data[data.length - 1].date.slice(5)}
+            {formatShortDate(data[data.length - 1].date)}
           </text>
         </>
       )}

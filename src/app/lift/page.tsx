@@ -8,7 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { ModernSelect } from "@/components/ModernSelect";
 import { MuscleHeatmap } from "@/components/MuscleHeatmap";
 import { ALL_MUSCLES } from "@/lib/analytics";
-import { normalizeSearchText } from "@/lib/nutrients";
+import { formatDisplayDate, normalizeSearchText } from "@/lib/nutrients";
 
 interface Exercise {
   id: string;
@@ -321,7 +321,7 @@ export default function LiftPage() {
                 <div className="min-w-0">
                   <div className="text-sm font-bold truncate">{s.name}</div>
                   <div className="text-[11px]" style={{ color: "var(--muted)" }}>
-                    {s.completedAt ? s.completedAt.slice(0, 10) : ""} •{" "}
+                    {s.completedAt ? formatDisplayDate(s.completedAt) : ""} •{" "}
                     {s.exercises.length} {s.exercises.length === 1 ? "exercise" : "exercises"} •{" "}
                     {s.completedSets} {s.completedSets === 1 ? "set" : "sets"}
                   </div>

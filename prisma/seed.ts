@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import crypto from "crypto";
 import { NUTRIENT_CATALOG, type NutrientMap } from "../src/lib/nutrients";
+import { EXTRA_SEED_FOODS } from "./seed-foods";
 
 const prisma = new PrismaClient();
 
@@ -644,6 +645,41 @@ async function main() {
       });
     }
   }
+
+  for (const f of EXTRA_SEED_FOODS) {
+    const bilingualName = f.fiName ? `${f.name} / ${f.fiName}` : f.name;
+    const existing = await prisma.foodItem.findFirst({
+      where: {
+        source: "seed",
+        name: { in: [bilingualName, f.name] },
+      },
+    });
+    if (!existing) {
+      await prisma.foodItem.create({
+        data: {
+          name: bilingualName,
+          brand: f.brand ?? null,
+          source: "seed",
+          servingSizeG: f.servingSizeG,
+          servingLabel: f.servingLabel,
+          nutrientsJson: JSON.stringify(f.nutrients),
+        },
+      });
+    } else {
+      await prisma.foodItem.update({
+        where: { id: existing.id },
+        data: {
+          name: bilingualName,
+          servingSizeG: f.servingSizeG,
+          servingLabel: f.servingLabel,
+          nutrientsJson: JSON.stringify(f.nutrients),
+        },
+      });
+    }
+  }
+
+  const totalSeededFoods = await prisma.foodItem.count({ where: { source: "seed" } });
+  console.log(`Seeded foods total: ${totalSeededFoods}`);
 
   // 4. Exercise Library
   const exerciseMap = new Map<string, string>();

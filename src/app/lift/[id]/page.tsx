@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeftRight, Check, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { calculateEstimated1RM } from "@/lib/analytics";
-import { normalizeSearchText } from "@/lib/nutrients";
+import { formatDisplayDate, normalizeSearchText } from "@/lib/nutrients";
 
 interface Exercise {
   id: string;
@@ -160,7 +160,7 @@ export default function LiveWorkoutPage() {
       title={session.name}
       subtitle={
         isCompleted
-          ? `Completed • ${(session.completedAt || session.startedAt).slice(0, 10)}`
+          ? `Completed • ${formatDisplayDate(session.completedAt || session.startedAt)}`
           : "Live Session"
       }
       rightSlot={

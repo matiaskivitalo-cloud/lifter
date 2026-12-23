@@ -27,6 +27,7 @@ import {
   type NutrientCategory,
   type NutrientRatioResult,
   UL_CONTEXT_NOTES,
+  formatDisplayDate,
   normalizeSearchText,
   roundNutrient,
   shiftIsoDate,
@@ -512,7 +513,7 @@ function FoodPageInner() {
   return (
     <AppShell
       title="Nutrition"
-      subtitle={date}
+      subtitle={formatDisplayDate(date)}
       onQuickAdd={() => {
         setAddFoodMode("search");
         setAddedInModalCount(0);
@@ -600,7 +601,7 @@ function FoodPageInner() {
 
           {mealGroups.length === 0 && (
             <div className="bento-card p-5 text-center space-y-2">
-              <div className="text-sm font-semibold">No meal groups for {date}</div>
+              <div className="text-sm font-semibold">No meal groups for {formatDisplayDate(date)}</div>
               <p className="text-xs" style={{ color: "var(--muted)" }}>
                 Tap <strong>Add Food</strong> to get started right away, or create named meal groups below (e.g. Breakfast, Dinner).
               </p>
@@ -1004,7 +1005,7 @@ function FoodPageInner() {
                   <div className="min-w-0 flex-1">
                     <h2 className="text-base font-bold truncate">{openMeal.name}</h2>
                     <div className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
-                      {date} • {openMeal.entries.length}{" "}
+                      {formatDisplayDate(date)} • {openMeal.entries.length}{" "}
                       {openMeal.entries.length === 1 ? "food" : "foods"}
                     </div>
                   </div>

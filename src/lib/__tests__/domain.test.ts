@@ -2,6 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   computeNutrientRatios,
+  formatDisplayDate,
+  formatShortDate,
   getNutrientStatus,
   normalizeSearchText,
   rebalanceMacroGoals,
@@ -118,6 +120,12 @@ describe("Nutrition helpers", () => {
     assert.equal(normalizeSearchText("Saksanpähkinä"), "saksanpahkina");
     assert.ok(normalizeSearchText("Rye Bread / Ruisleipä").includes(normalizeSearchText("ruisleipa")));
     assert.ok(normalizeSearchText("Rye Bread / Ruisleipä").includes(normalizeSearchText("Ruisleipä")));
+  });
+
+  it("formats ISO dates as DD MM YYYY and DD MM", () => {
+    assert.equal(formatDisplayDate("2026-12-23"), "23 12 2026");
+    assert.equal(formatDisplayDate("2026-01-05T14:30:00.000Z"), "05 01 2026");
+    assert.equal(formatShortDate("2026-12-23"), "23 12");
   });
 });
 

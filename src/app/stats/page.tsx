@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { CalorieBarChart, DualWeightChart, LineTrendChart } from "@/components/Charts";
 import { ModernSelect } from "@/components/ModernSelect";
 import { Toast } from "@/components/Toast";
+import { formatDisplayDate } from "@/lib/nutrients";
 
 interface AnalyticsData {
   rangeDays: number;
@@ -86,14 +87,14 @@ export default function StatsPage() {
       body: JSON.stringify({ date: row.date, weightKg: val }),
     });
     setEditingWeightId(null);
-    flash(`Updated ${row.date} to ${val.toFixed(1)} kg`);
+    flash(`Updated ${formatDisplayDate(row.date)} to ${val.toFixed(1)} kg`);
     load(range, exerciseId);
   }
 
   async function deleteWeight(row: WeightRow) {
     await fetch(`/api/weight?id=${row.id}`, { method: "DELETE" });
     load(range, exerciseId);
-    flash(`Deleted weigh-in (${row.date})`, async () => {
+    flash(`Deleted weigh-in (${formatDisplayDate(row.date)})`, async () => {
       await fetch("/api/weight", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -241,7 +242,7 @@ export default function StatsPage() {
                     className="flex items-center gap-2 flex-1"
                   >
                     <span className="tabular-nums" style={{ color: "var(--muted)" }}>
-                      {row.date}
+                      {formatDisplayDate(row.date)}
                     </span>
                     <input
                       type="number"
@@ -270,7 +271,7 @@ export default function StatsPage() {
                 ) : (
                   <>
                     <span className="tabular-nums" style={{ color: "var(--muted)" }}>
-                      {row.date}
+                      {formatDisplayDate(row.date)}
                     </span>
                     <div className="flex items-center gap-2">
                       <span className="tabular-nums font-bold">{row.weightKg.toFixed(1)} kg</span>
@@ -279,7 +280,7 @@ export default function StatsPage() {
                           setEditingWeightId(row.id);
                           setEditingWeightVal(String(row.weightKg));
                         }}
-                        aria-label={`Edit weigh-in ${row.date}`}
+                        aria-label={`Edit weigh-in ${formatDisplayDate(row.date)}`}
                         className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
                         style={{ color: "var(--muted)" }}
                       >
@@ -287,7 +288,7 @@ export default function StatsPage() {
                       </button>
                       <button
                         onClick={() => deleteWeight(row)}
-                        aria-label={`Delete weigh-in ${row.date}`}
+                        aria-label={`Delete weigh-in ${formatDisplayDate(row.date)}`}
                         className="w-8 h-8 rounded-lg surface-pill flex items-center justify-center"
                         style={{ color: "var(--muted)" }}
                       >

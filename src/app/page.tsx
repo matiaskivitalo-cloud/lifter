@@ -18,7 +18,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { ProgressRing, Sparkline } from "@/components/Charts";
 import { Toast } from "@/components/Toast";
-import { shiftIsoDate, todayIsoDate } from "@/lib/nutrients";
+import { formatDisplayDate, shiftIsoDate, todayIsoDate } from "@/lib/nutrients";
 
 interface DashboardData {
   date: string;
@@ -167,12 +167,12 @@ function TodayPageInner() {
   const today = todayIsoDate();
   const isToday = date === today;
   const isYesterday = date === shiftIsoDate(today, -1);
-  const heading = isToday ? "Today" : isYesterday ? "Yesterday" : date;
+  const heading = isToday ? "Today" : isYesterday ? "Yesterday" : formatDisplayDate(date);
 
   return (
     <AppShell
       title={heading}
-      subtitle={date}
+      subtitle={formatDisplayDate(date)}
       onQuickActionDone={() => load(date)}
       onQuickWeigh={() => {
         setWeightInput(latestWeightRef.current !== null ? String(latestWeightRef.current) : "");
@@ -487,7 +487,7 @@ function TodayPageInner() {
                     </div>
                   ) : (
                     <div className="text-[11px]" style={{ color: "var(--muted)" }}>
-                      No synced data for {date}. Set up the iPhone Shortcut in Settings.
+                      No synced data for {formatDisplayDate(date)}. Set up the iPhone Shortcut in Settings.
                     </div>
                   )}
                 </div>
@@ -507,7 +507,7 @@ function TodayPageInner() {
       {showWeighModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
           <form onSubmit={saveWeight} className="w-full max-w-xs bento-card p-5 space-y-4">
-            <h2 className="text-base font-bold">Log Weight ({date})</h2>
+            <h2 className="text-base font-bold">Log Weight ({formatDisplayDate(date)})</h2>
             <input
               type="number"
               step="0.1"
