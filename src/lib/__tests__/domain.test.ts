@@ -38,8 +38,14 @@ describe("Nutrition helpers", () => {
     assert.equal(getNutrientStatus(110, 100, 200), "met");
     assert.equal(getNutrientStatus(210, 100, 200), "ul_exceeded");
     // UL takes priority even if rdi is 0 (e.g., Caffeine)
-    assert.equal(getNutrientStatus(450, 0, 400), "ul_exceeded");
-    assert.equal(getNutrientStatus(180, 0, 400), "met");
+    assert.equal(getNutrientStatus(450, 0, 400, "caffeine"), "ul_exceeded");
+    assert.equal(getNutrientStatus(180, 0, 400, "caffeine"), "met");
+    assert.equal(getNutrientStatus(340, 0, 400, "caffeine"), "approaching");
+    // Ceiling nutrients never flag "low" amber even if intake is 0 or a user set a positive rdi
+    assert.equal(getNutrientStatus(0, 0, 90, "sugars"), "met");
+    assert.equal(getNutrientStatus(5, 20, 28, "saturatedFat"), "met");
+    assert.equal(getNutrientStatus(30, 20, 28, "saturatedFat"), "ul_exceeded");
+    assert.equal(getNutrientStatus(560, 0, null, "cholesterol"), "met");
   });
 
   it("computes omega-6:omega-3, sodium:potassium, and calcium:magnesium ratios", () => {

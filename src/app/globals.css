@@ -29,9 +29,9 @@
   --on-primary: #FFFFFF;
   --secondary: #52525B;
   --status-ok: #16A34A;
-  --status-low: #D97706;
+  --status-low: #B45309;
   --status-ul: #E11D48;
-  --status-mid: #71717A;
+  --status-mid: #52525B;
   color-scheme: light;
 }
 
@@ -91,4 +91,15 @@ select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--primary);
+}
+
+/* Hide distracting native number input spinbuttons on mobile & compact inputs */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
 }

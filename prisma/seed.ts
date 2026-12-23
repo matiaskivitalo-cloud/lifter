@@ -441,10 +441,11 @@ async function main() {
   }
 
   // 2. Nutrient Targets (NNR 2023 & EFSA ULs)
+  const nnrUpdates = new Set(["cholesterol", "saturatedFat", "sugars", "omega3"]);
   for (const n of NUTRIENT_CATALOG) {
     await prisma.nutrientTarget.upsert({
       where: { key: n.key },
-      update: {}, // keep any user edits intact on re-seed
+      update: nnrUpdates.has(n.key) ? { rdi: n.rdi, upperLimit: n.upperLimit } : {},
       create: {
         key: n.key,
         name: n.name,

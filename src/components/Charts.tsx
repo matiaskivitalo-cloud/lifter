@@ -132,11 +132,14 @@ export function LineTrendChart({
     );
   }
   const w = 320;
-  const padX = 28;
+  const padX = 32;
   const padY = 16;
   const values = data.map((d) => d.value);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const rawMin = Math.min(...values);
+  const rawMax = Math.max(...values);
+  const flatPad = rawMax === rawMin ? Math.max(1, Math.round(rawMax * 0.05 * 10) / 10) : 0;
+  const min = Math.max(0, rawMin - flatPad);
+  const max = rawMax + flatPad;
   const range = max - min || 1;
 
   const pts = data.map((d, i) => {
@@ -220,11 +223,14 @@ export function DualWeightChart({
     );
   }
   const w = 320;
-  const padX = 32;
+  const padX = 36;
   const padY = 16;
   const allVals = data.flatMap((d) => [d.value, d.avg]);
-  const min = Math.min(...allVals);
-  const max = Math.max(...allVals);
+  const rawMin = Math.min(...allVals);
+  const rawMax = Math.max(...allVals);
+  const flatPad = rawMax === rawMin ? 0.5 : 0;
+  const min = rawMin - flatPad;
+  const max = rawMax + flatPad;
   const range = max - min || 1;
 
   const toXY = (val: number, i: number) => ({
@@ -308,20 +314,33 @@ export function CalorieBarChart({
     );
   }
   const w = 320;
-  const padX = 12;
-  const padBottom = 18;
-  const padTop = 10;
+  const padLeft = 36;
+  const padRight = 12;
+  const padBottom = 20;
+  const padTop = 12;
+  const innerW = w - padLeft - padRight;
   const maxVal = Math.max(goal * 1.15, ...data.map((d) => d.calories), 1);
+  const midVal = Math.round(maxVal / 2);
   const innerH = height - padTop - padBottom;
   const barGap = 4;
-  const barW = Math.max(4, (w - padX * 2 - barGap * (data.length - 1)) / data.length);
+  const barW = Math.min(34, Math.max(4, (innerW - barGap * (data.length - 1)) / data.length));
+  const totalBarsW = data.length * barW + Math.max(0, data.length - 1) * barGap;
+  const startX = padLeft + (innerW - totalBarsW) / 2;
   const goalY = padTop + (1 - goal / maxVal) * innerH;
 
   return (
     <svg width="100%" viewBox={`0 0 ${w} ${height}`}>
+      {/* Horizontal gridlines & Y-axis ticks */}
+      <line x1={padLeft} y1={padTop} x2={w - padRight} y2={padTop} stroke="var(--border)" strokeDasharray="3 3" />
+      <line x1={padLeft} y1={padTop + innerH / 2} x2={w - padRight} y2={padTop + innerH / 2} stroke="var(--border)" strokeDasharray="3 3" />
+      <line x1={padLeft} y1={padTop + innerH} x2={w - padRight} y2={padTop + innerH} stroke="var(--border)" />
+      <text x={2} y={padTop + 4} fontSize="9" fill="var(--muted)">{Math.round(maxVal)}</text>
+      <text x={2} y={padTop + innerH / 2 + 3} fontSize="9" fill="var(--muted)">{midVal}</text>
+      <text x={2} y={padTop + innerH + 2} fontSize="9" fill="var(--muted)">0</text>
+
       {data.map((d, i) => {
         const bh = Math.max(2, (d.calories / maxVal) * innerH);
-        const x = padX + i * (barW + barGap);
+        const x = startX + i * (barW + barGap);
         const y = padTop + innerH - bh;
         const overGoal = d.calories > goal;
         return (
@@ -331,33 +350,39 @@ export function CalorieBarChart({
             y={y}
             width={barW}
             height={bh}
-            rx={3}
+            rx={4}
             fill={overGoal ? "var(--status-low)" : "var(--primary)"}
-            opacity={overGoal ? 0.9 : 0.8}
+            opacity={overGoal ? 0.9 : 0.85}
           >
             <title>{`${d.date}: ${d.calories} kcal`}</title>
           </rect>
         );
       })}
       <line
-        x1={padX}
+        x1={padLeft}
         y1={goalY}
-        x2={w - padX}
+        x2={w - padRight}
         y2={goalY}
         stroke="var(--status-ok)"
         strokeWidth="1.5"
         strokeDasharray="4 4"
       />
-      <text x={w - padX} y={Math.max(10, goalY - 3)} fontSize="9" fill="var(--status-ok)" textAnchor="end">
+      <text x={w - padRight} y={Math.max(10, goalY - 3)} fontSize="9" fill="var(--status-ok)" textAnchor="end">
         Goal {Math.round(goal)}
       </text>
-      <text x={padX} y={height - 3} fontSize="10" fill="var(--muted)">
-        {data[0].date.slice(5)}
-      </text>
-      {data.length > 1 && (
-        <text x={w - padX} y={height - 3} fontSize="10" fill="var(--muted)" textAnchor="end">
-          {data[data.length - 1].date.slice(5)}
+      {data.length === 1 ? (
+        <text x={startX + barW / 2} y={height - 4} fontSize="10" fill="var(--muted)" textAnchor="middle">
+          {data[0].date.slice(5)}
         </text>
+      ) : (
+        <>
+          <text x={padLeft} y={height - 4} fontSize="10" fill="var(--muted)">
+            {data[0].date.slice(5)}
+          </text>
+          <text x={w - padRight} y={height - 4} fontSize="10" fill="var(--muted)" textAnchor="end">
+            {data[data.length - 1].date.slice(5)}
+          </text>
+        </>
       )}
     </svg>
   );

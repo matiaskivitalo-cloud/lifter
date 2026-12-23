@@ -4,6 +4,7 @@ import {
   computeNutrientRatios,
   getNutrientStatus,
   parseNutrientsJson,
+  roundNutrient,
   sumNutrients,
   todayIsoDate,
 } from "@/lib/nutrients";
@@ -88,11 +89,17 @@ export async function GET(req: NextRequest) {
       g.entries.map((e) => parseNutrientsJson(e.nutrientsJson))
     );
     const totals = sumNutrients(entryMaps);
+    const foodWaterMl = Math.round(totals.water ?? 0);
+    let loggedWaterMl = 0;
 
     // Fold quick logs (water, caffeine, creatine, custom supplements) into totals
     for (const q of quickLogs) {
-      totals[q.nutrientKey] = (totals[q.nutrientKey] ?? 0) + q.amount;
+      totals[q.nutrientKey] = roundNutrient((totals[q.nutrientKey] ?? 0) + q.amount);
+      if (q.nutrientKey === "water") {
+        loggedWaterMl += q.amount;
+      }
     }
+    loggedWaterMl = Math.round(loggedWaterMl);
 
     const macroGoals = {
       calories: profile?.calorieGoal ?? 2600,
@@ -115,15 +122,20 @@ export async function GET(req: NextRequest) {
           : t.key === "water"
           ? macroGoals.water
           : t.rdi;
-      const amount = totals[t.key] ?? 0;
-      const status = getNutrientStatus(amount, effectiveRdi, t.upperLimit);
+      const amount = roundNutrient(totals[t.key] ?? 0);
+      const status = getNutrientStatus(amount, effectiveRdi, t.upperLimit, t.key);
       const pct = effectiveRdi > 0 ? Math.round((amount / effectiveRdi) * 100) : amount > 0 ? 100 : 0;
+      const ulExcess =
+        t.upperLimit !== null && amount > t.upperLimit
+          ? roundNutrient(amount - t.upperLimit)
+          : 0;
       return {
         ...t,
         rdi: effectiveRdi,
         amount,
         pct,
         status,
+        ulExcess,
       };
     });
 
@@ -160,10 +172,29 @@ export async function GET(req: NextRequest) {
 
     const weeklyMuscleVolume = calculateWeeklyMuscleVolume(recentCompletedSessions);
 
+    // Rotate next template after the most recently completed template workout
+    const lastCompleted = recentCompletedSessions[0] ?? null;
+    const completedToday = Boolean(
+      lastCompleted?.completedAt &&
+        lastCompleted.completedAt.toISOString().slice(0, 10) === date
+    );
+    let nextTemplateRow = templates[0] ?? null;
+    if (templates.length > 0 && lastCompleted?.templateId) {
+      const idx = templates.findIndex((t) => t.id === lastCompleted.templateId);
+      if (idx >= 0) {
+        nextTemplateRow = templates[(idx + 1) % templates.length];
+      }
+    }
+
     return NextResponse.json({
       date,
       profile,
       totals,
+      hydration: {
+        loggedWaterMl,
+        foodWaterMl,
+        totalWaterMl: Math.round(totals.water ?? 0),
+      },
       macroGoals,
       rdiCoveragePct,
       ulExceeded: ulExceeded.map((n) => ({
@@ -172,6 +203,7 @@ export async function GET(req: NextRequest) {
         amount: n.amount,
         unit: n.unit,
         upperLimit: n.upperLimit,
+        ulExcess: n.ulExcess,
       })),
       lowNutrientsCount: lowNutrients.length,
       ratios,
@@ -190,6 +222,7 @@ export async function GET(req: NextRequest) {
         sparkline: weightSeries.slice(-10),
       },
       healthMetric,
+      completedToday,
       activeSession: activeSession
         ? {
             id: activeSession.id,
@@ -203,12 +236,12 @@ export async function GET(req: NextRequest) {
             totalSets: activeSession.exercises.reduce((acc, e) => acc + e.sets.length, 0),
           }
         : null,
-      nextTemplate: templates[0]
+      nextTemplate: nextTemplateRow
         ? {
-            id: templates[0].id,
-            name: templates[0].name,
-            description: templates[0].description,
-            exerciseCount: templates[0]._count.exercises,
+            id: nextTemplateRow.id,
+            name: nextTemplateRow.name,
+            description: nextTemplateRow.description,
+            exerciseCount: nextTemplateRow._count.exercises,
           }
         : null,
       weeklyMuscleVolume,

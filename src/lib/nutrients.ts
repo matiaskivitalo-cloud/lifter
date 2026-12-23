@@ -32,6 +32,33 @@ export interface NutrientRatioResult {
 }
 
 /**
+ * Nutrients treated as upper-bound ceilings rather than minimum targets.
+ * Low intake is desirable (never flagged Amber "Low").
+ */
+export const CEILING_NUTRIENT_KEYS = new Set<string>([
+  "saturatedFat",
+  "sugars",
+  "transFat",
+  "cholesterol",
+  "caffeine",
+]);
+
+/**
+ * Evidence-based clarifications for EFSA/NNR Upper Limits (ULs) that apply
+ * primarily to supplemental intake rather than whole foods.
+ */
+export const UL_CONTEXT_NOTES: Record<string, string> = {
+  omega3: "EFSA 5 g/day upper limit applies to supplemental EPA+DHA, not whole fish.",
+  vitaminB9: "1,000 µg/day UL applies to synthetic folic acid supplements, not food folate.",
+  magnesium: "Supplemental magnesium salts have lower GI tolerance than food magnesium.",
+  vitaminB3: "900 mg/day reflects nicotinamide; nicotinic acid flushing UL is 35 mg/day.",
+  cholesterol: "NNR 2023 sets no numeric dietary cholesterol upper limit.",
+  saturatedFat: "Keep low for cardiovascular health; UL shown as daily ceiling.",
+  sugars: "Keep added/free sugars low; UL shown as daily ceiling.",
+  caffeine: "EFSA advises ≤ 400 mg/day total caffeine for healthy adults.",
+};
+
+/**
  * EU / Nordic Nutrition Recommendations (NNR 2023) & EFSA Upper Limits (adult reference).
  * Every target is editable inside LIFTER Settings.
  */
@@ -41,17 +68,17 @@ export const NUTRIENT_CATALOG: NutrientDefinition[] = [
   { key: "protein", name: "Protein", category: "macro", unit: "g", rdi: 170, upperLimit: null, sortOrder: 2 },
   { key: "carbs", name: "Carbohydrates", category: "macro", unit: "g", rdi: 290, upperLimit: null, sortOrder: 3 },
   { key: "fiber", name: "Fiber", category: "macro", unit: "g", rdi: 35, upperLimit: null, sortOrder: 4 },
-  { key: "sugars", name: "Sugars", category: "macro", unit: "g", rdi: 50, upperLimit: 90, sortOrder: 5 },
+  { key: "sugars", name: "Sugars", category: "macro", unit: "g", rdi: 0, upperLimit: 90, sortOrder: 5 },
   { key: "fat", name: "Total Fat", category: "macro", unit: "g", rdi: 80, upperLimit: null, sortOrder: 6 },
 
   // Fat Breakdown
-  { key: "saturatedFat", name: "Saturated Fat", category: "fat", unit: "g", rdi: 20, upperLimit: 28, sortOrder: 10 },
+  { key: "saturatedFat", name: "Saturated Fat", category: "fat", unit: "g", rdi: 0, upperLimit: 28, sortOrder: 10 },
   { key: "monounsaturatedFat", name: "Monounsaturated Fat", category: "fat", unit: "g", rdi: 35, upperLimit: null, sortOrder: 11 },
   { key: "polyunsaturatedFat", name: "Polyunsaturated Fat", category: "fat", unit: "g", rdi: 20, upperLimit: null, sortOrder: 12 },
   { key: "transFat", name: "Trans Fat", category: "fat", unit: "g", rdi: 0, upperLimit: 2, sortOrder: 13 },
-  { key: "omega3", name: "Omega-3 (ALA+EPA+DHA)", category: "fat", unit: "g", rdi: 2.5, upperLimit: 5, sortOrder: 14 },
+  { key: "omega3", name: "Omega-3 (ALA+EPA+DHA)", category: "fat", unit: "g", rdi: 2.5, upperLimit: null, sortOrder: 14 },
   { key: "omega6", name: "Omega-6 (LA)", category: "fat", unit: "g", rdi: 10, upperLimit: null, sortOrder: 15 },
-  { key: "cholesterol", name: "Cholesterol", category: "fat", unit: "mg", rdi: 250, upperLimit: 300, sortOrder: 16 },
+  { key: "cholesterol", name: "Cholesterol", category: "fat", unit: "mg", rdi: 0, upperLimit: null, sortOrder: 16 },
 
   // Vitamins (NNR 2023 / EFSA)
   { key: "vitaminA", name: "Vitamin A", category: "vitamin", unit: "µg", rdi: 800, upperLimit: 3000, sortOrder: 20 },
@@ -163,19 +190,24 @@ export function roundNutrient(value: number): number {
 /**
  * Distinct semantic status:
  * - "ul_exceeded" takes priority over everything (crimson highlight + show UL value)
- * - "met" when intake >= 100% of RDI (emerald)
- * - "approaching" when intake >= 75% and < 100% (neutral titanium)
- * - "low" when intake < 75% of RDI (amber warning)
+ * - Ceiling nutrients (rdi <= 0 or in CEILING_NUTRIENT_KEYS) never show "low" amber:
+ *   they return "approaching" at >= 80% of UL, else "met".
+ * - Standard nutrients: "met" (>= 100% RDI), "approaching" (75–99%), "low" (< 75%).
  */
 export function getNutrientStatus(
   amount: number,
   rdi: number,
-  upperLimit: number | null | undefined
+  upperLimit: number | null | undefined,
+  key?: string
 ): NutrientStatus {
   if (upperLimit !== null && upperLimit !== undefined && upperLimit > 0 && amount > upperLimit) {
     return "ul_exceeded";
   }
-  if (rdi <= 0) {
+  const isCeiling = rdi <= 0 || (key !== undefined && CEILING_NUTRIENT_KEYS.has(key));
+  if (isCeiling) {
+    if (upperLimit !== null && upperLimit !== undefined && upperLimit > 0 && amount >= upperLimit * 0.8) {
+      return "approaching";
+    }
     return "met";
   }
   const pct = (amount / rdi) * 100;
