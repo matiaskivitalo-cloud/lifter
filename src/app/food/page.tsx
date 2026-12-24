@@ -471,6 +471,8 @@ function FoodPageInner() {
         setShowAddFood(true);
         if (json.food.hasEmptyNutriments) {
           flash("Product found, but label data is empty — try AI Label Photo.");
+        } else {
+          setToast({ message: "" });
         }
       } else if (res.status === 429 || json.rateLimited) {
         flash(json.message || "Food database temporarily busy — try again in a few seconds.");
@@ -1135,9 +1137,11 @@ function FoodPageInner() {
                                 e.preventDefault();
                                 updateEntryGrams(entry.id);
                               }}
-                              className="flex items-center gap-2 flex-1"
+                              className="flex items-center gap-1.5 flex-1 min-w-0"
                             >
-                              <span className="font-semibold truncate flex-1">{entry.customName}</span>
+                              <span className="font-semibold truncate flex-1 min-w-0">
+                                {entry.customName}
+                              </span>
                               <input
                                 type="number"
                                 step="1"
@@ -1145,14 +1149,14 @@ function FoodPageInner() {
                                 onChange={(e) => setEditingGrams(e.target.value)}
                                 autoFocus
                                 aria-label="Edit grams"
-                                className="w-20 min-h-[36px] rounded-lg px-2 text-center tabular-nums"
+                                className="w-16 min-h-[36px] rounded-lg px-2 text-center tabular-nums shrink-0"
                               />
-                              <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                              <span className="text-[11px] shrink-0" style={{ color: "var(--muted)" }}>
                                 g
                               </span>
                               <button
                                 type="submit"
-                                className="px-3 min-h-[36px] rounded-lg text-xs font-bold"
+                                className="px-2.5 min-h-[36px] rounded-lg text-xs font-bold shrink-0"
                                 style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
                               >
                                 Save
@@ -1160,7 +1164,7 @@ function FoodPageInner() {
                               <button
                                 type="button"
                                 onClick={() => setEditingEntryId(null)}
-                                className="px-2 min-h-[36px] rounded-lg surface-pill"
+                                className="w-8 min-h-[36px] rounded-lg surface-pill flex items-center justify-center shrink-0"
                                 aria-label="Cancel edit"
                               >
                                 <X size={13} />
