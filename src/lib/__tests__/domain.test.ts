@@ -17,6 +17,7 @@ import {
   calculateMovingAverage,
   calculateWeeklyMuscleVolume,
 } from "../analytics";
+import { mapOffNutriments } from "../food-apis";
 
 describe("Nutrition helpers", () => {
   it("scales nutrients proportionally by grams", () => {
@@ -212,5 +213,62 @@ describe("Workout & biometric analytics", () => {
     assert.equal(volume.triceps, 1.5);
     assert.equal(volume.shoulders, 1.5);
     assert.equal(volume.back, 0);
+  });
+});
+
+describe("Open Food Facts nutrient mapping", () => {
+  it("scales small OFF gram values to mg/µg without pre-rounding loss", () => {
+    const mapped = mapOffNutriments({
+      "vitamin-d_100g": 1e-6,
+      "vitamin-a_100g": 0.0004,
+      "vitamin-b12_100g": 5e-7,
+      "vitamin-b3_100g": 0.0042,
+      "folates_100g": 0.000056,
+      iron_100g: 0.0051,
+      zinc_100g: 0.0032,
+      iodine_100g: 2.25e-5,
+      sodium_100g: 0.004,
+      cholesterol_100g: 0.015,
+    });
+    assert.equal(mapped.vitaminD, 1);
+    assert.equal(mapped.vitaminA, 400);
+    assert.equal(mapped.vitaminB12, 0.5);
+    assert.equal(mapped.vitaminB3, 4.2);
+    assert.equal(mapped.vitaminB9, 56);
+    assert.equal(mapped.iron, 5.1);
+    assert.equal(mapped.zinc, 3.2);
+    assert.equal(mapped.iodine, 22.5);
+    assert.equal(mapped.sodium, 4);
+    assert.equal(mapped.cholesterol, 15);
+  });
+
+  it("falls back to energy-kj_100g when energy-kcal_100g contradicts Atwater macros", () => {
+    const mapped = mapOffNutriments({
+      "energy-kcal_100g": 543.08,
+      "energy-kj_100g": 1504.1,
+      proteins_100g: 8.2,
+      carbohydrates_100g: 77.5,
+      fat_100g: 0.8,
+      fiber_100g: 1.8,
+    });
+    assert.equal(mapped.calories, 359.5);
+  });
+
+  it("omits zero-valued optional vitamin/mineral placeholders", () => {
+    const mapped = mapOffNutriments({
+      "energy-kcal_100g": 176,
+      proteins_100g: 20,
+      carbohydrates_100g: 0,
+      fat_100g: 10,
+      "vitamin-d_100g": 0,
+      iron_100g: 0,
+      zinc_100g: 0,
+      calcium_100g: 0,
+    });
+    assert.equal(mapped.vitaminD, undefined);
+    assert.equal(mapped.iron, undefined);
+    assert.equal(mapped.zinc, undefined);
+    assert.equal(mapped.calcium, undefined);
+    assert.equal(mapped.protein, 20);
   });
 });

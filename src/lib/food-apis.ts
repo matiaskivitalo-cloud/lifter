@@ -9,94 +9,134 @@ export interface ExternalFoodResult {
   servingSizeG: number;
   servingLabel: string;
   nutrientsPer100g: NutrientMap;
+  hasEmptyNutriments?: boolean;
+}
+
+export type OffBarcodeLookupResult =
+  | { status: "found"; food: ExternalFoodResult }
+  | { status: "not_found" }
+  | { status: "rate_limited"; retryAfterSec?: number }
+  | { status: "upstream_error"; message: string };
+
+/** Parses a finite non-negative number WITHOUT rounding (used before unit scaling). */
+function rawNum(v: unknown): number | undefined {
+  if (v === null || v === undefined || v === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
 function num(v: unknown): number | undefined {
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? roundNutrient(n) : undefined;
+  const n = rawNum(v);
+  return n !== undefined ? roundNutrient(n) : undefined;
 }
 
-function mapOffNutriments(n: Record<string, unknown>): NutrientMap {
+export function mapOffNutriments(n: Record<string, unknown>): NutrientMap {
   const out: NutrientMap = {};
   const set = (key: string, val: number | undefined) => {
     if (val !== undefined) out[key] = val;
   };
+  const setPositive = (key: string, val: number | undefined) => {
+    if (val !== undefined && val > 0) out[key] = val;
+  };
 
-  // Energy
-  const kcal = num(n["energy-kcal_100g"]) ?? num(n["energy-kcal"]);
-  if (kcal !== undefined) {
-    out.calories = kcal;
-  } else {
-    const kj = num(n["energy-kj_100g"]) ?? num(n["energy_100g"]);
-    if (kj !== undefined) out.calories = roundNutrient(kj / 4.184);
+  // Core macros
+  const protein = num(n["proteins_100g"]);
+  const carbs = num(n["carbohydrates_100g"]);
+  const fiber = num(n["fiber_100g"]);
+  const sugars = num(n["sugars_100g"]);
+  const fat = num(n["fat_100g"]);
+  const saturatedFat = num(n["saturated-fat_100g"]);
+
+  // Energy (sanity-check kcal against kJ/4.184 and Atwater when both are present)
+  const kcalRaw = rawNum(n["energy-kcal_100g"]) ?? rawNum(n["energy-kcal"]);
+  const kjRaw = rawNum(n["energy-kj_100g"]) ?? rawNum(n["energy_100g"]);
+  const kjAsKcal = kjRaw !== undefined ? kjRaw / 4.184 : undefined;
+  const atwaterKcal =
+    (protein ?? 0) * 4 +
+    (carbs ?? 0) * 4 +
+    (fat ?? 0) * 9 +
+    (fiber ?? 0) * 2;
+
+  if (kcalRaw !== undefined && kjAsKcal !== undefined && atwaterKcal > 20) {
+    const kcalErr = Math.abs(kcalRaw - atwaterKcal) / atwaterKcal;
+    const kjErr = Math.abs(kjAsKcal - atwaterKcal) / atwaterKcal;
+    out.calories = kcalErr > 0.25 && kjErr < kcalErr
+      ? roundNutrient(kjAsKcal)
+      : roundNutrient(kcalRaw);
+  } else if (kcalRaw !== undefined) {
+    out.calories = roundNutrient(kcalRaw);
+  } else if (kjAsKcal !== undefined) {
+    out.calories = roundNutrient(kjAsKcal);
   }
 
-  set("protein", num(n["proteins_100g"]));
-  set("carbs", num(n["carbohydrates_100g"]));
-  set("fiber", num(n["fiber_100g"]));
-  set("sugars", num(n["sugars_100g"]));
-  set("fat", num(n["fat_100g"]));
-  set("saturatedFat", num(n["saturated-fat_100g"]));
-  set("monounsaturatedFat", num(n["monounsaturated-fat_100g"]));
-  set("polyunsaturatedFat", num(n["polyunsaturated-fat_100g"]));
-  set("transFat", num(n["trans-fat_100g"]));
+  set("protein", protein);
+  set("carbs", carbs);
+  set("fiber", fiber);
+  set("sugars", sugars);
+  set("fat", fat);
+  set("saturatedFat", saturatedFat);
+  setPositive("monounsaturatedFat", num(n["monounsaturated-fat_100g"]));
+  setPositive("polyunsaturatedFat", num(n["polyunsaturated-fat_100g"]));
+  setPositive("transFat", num(n["trans-fat_100g"]));
 
-  const omega3 = num(n["omega-3-fat_100g"]);
-  if (omega3 !== undefined) set("omega3", omega3);
-  const omega6 = num(n["omega-6-fat_100g"]);
-  if (omega6 !== undefined) set("omega6", omega6);
+  setPositive("omega3", num(n["omega-3-fat_100g"]));
+  setPositive("omega6", num(n["omega-6-fat_100g"]));
 
-  const chol = num(n["cholesterol_100g"]);
-  if (chol !== undefined) set("cholesterol", roundNutrient(chol * 1000)); // g -> mg
+  const cholRaw = rawNum(n["cholesterol_100g"]);
+  if (cholRaw !== undefined && cholRaw > 0) {
+    set("cholesterol", roundNutrient(cholRaw * 1000)); // g -> mg
+  }
 
-  // Sodium (OFF reports in g)
-  const sodiumG = num(n["sodium_100g"]);
-  const saltG = num(n["salt_100g"]);
+  // Sodium (OFF reports in g; scale BEFORE rounding)
+  const sodiumG = rawNum(n["sodium_100g"]);
+  const saltG = rawNum(n["salt_100g"]);
   if (sodiumG !== undefined) {
-    set("sodium", roundNutrient(sodiumG * 1000));
+    setPositive("sodium", roundNutrient(sodiumG * 1000));
   } else if (saltG !== undefined) {
-    set("sodium", roundNutrient(saltG * 393.4));
+    setPositive("sodium", roundNutrient(saltG * 393.4));
   }
 
-  // Common OFF vitamins & minerals (g -> mg or µg)
+  // Common OFF vitamins & minerals (g -> mg or µg; scale BEFORE rounding!)
   const toMg = (k: string) => {
-    const v = num(n[k]);
-    return v !== undefined ? roundNutrient(v * 1000) : undefined;
+    const v = rawNum(n[k]);
+    return v !== undefined && v > 0 ? roundNutrient(v * 1000) : undefined;
   };
   const toUg = (k: string) => {
-    const v = num(n[k]);
-    return v !== undefined ? roundNutrient(v * 1_000_000) : undefined;
+    const v = rawNum(n[k]);
+    return v !== undefined && v > 0 ? roundNutrient(v * 1_000_000) : undefined;
   };
 
-  set("vitaminA", toUg("vitamin-a_100g"));
-  set("vitaminC", toMg("vitamin-c_100g"));
-  set("vitaminD", toUg("vitamin-d_100g"));
-  set("vitaminE", toMg("vitamin-e_100g"));
-  set("vitaminK", toUg("vitamin-k_100g"));
-  set("vitaminB1", toMg("vitamin-b1_100g"));
-  set("vitaminB2", toMg("vitamin-b2_100g"));
-  set("vitaminB3", toMg("vitamin-pp_100g"));
-  set("vitaminB5", toMg("pantothenic-acid_100g"));
-  set("vitaminB6", toMg("vitamin-b6_100g"));
-  set("vitaminB7", toUg("biotin_100g"));
-  set("vitaminB9", toUg("vitamin-b9_100g"));
-  set("vitaminB12", toUg("vitamin-b12_100g"));
+  setPositive("vitaminA", toUg("vitamin-a_100g"));
+  setPositive("vitaminC", toMg("vitamin-c_100g"));
+  setPositive("vitaminD", toUg("vitamin-d_100g"));
+  setPositive("vitaminE", toMg("vitamin-e_100g"));
+  setPositive("vitaminK", toUg("vitamin-k_100g"));
+  setPositive("vitaminB1", toMg("vitamin-b1_100g"));
+  setPositive("vitaminB2", toMg("vitamin-b2_100g"));
+  setPositive("vitaminB3", toMg("vitamin-pp_100g") ?? toMg("vitamin-b3_100g"));
+  setPositive("vitaminB5", toMg("pantothenic-acid_100g"));
+  setPositive("vitaminB6", toMg("vitamin-b6_100g"));
+  setPositive("vitaminB7", toUg("biotin_100g"));
+  setPositive("vitaminB9", toUg("vitamin-b9_100g") ?? toUg("folates_100g"));
+  setPositive("vitaminB12", toUg("vitamin-b12_100g"));
+  setPositive("choline", toMg("choline_100g"));
 
-  set("calcium", toMg("calcium_100g"));
-  set("iron", toMg("iron_100g"));
-  set("magnesium", toMg("magnesium_100g"));
-  set("phosphorus", toMg("phosphorus_100g"));
-  set("potassium", toMg("potassium_100g"));
-  set("zinc", toMg("zinc_100g"));
-  set("copper", toMg("copper_100g"));
-  set("manganese", toMg("manganese_100g"));
-  set("selenium", toUg("selenium_100g"));
-  set("iodine", toUg("iodine_100g"));
+  setPositive("calcium", toMg("calcium_100g"));
+  setPositive("iron", toMg("iron_100g"));
+  setPositive("magnesium", toMg("magnesium_100g"));
+  setPositive("phosphorus", toMg("phosphorus_100g"));
+  setPositive("potassium", toMg("potassium_100g"));
+  setPositive("zinc", toMg("zinc_100g"));
+  setPositive("copper", toMg("copper_100g"));
+  setPositive("manganese", toMg("manganese_100g"));
+  setPositive("selenium", toUg("selenium_100g"));
+  setPositive("iodine", toUg("iodine_100g"));
+  setPositive("caffeine", toMg("caffeine_100g"));
 
   return out;
 }
 
-function formatOffName(p: Record<string, unknown>): string {
+function formatOffName(p: Record<string, unknown>, barcode?: string): string {
   const en = String(p.product_name_en || "").trim();
   const fi = String(p.product_name_fi || "").trim();
   const fallback = String(p.product_name || "").trim();
@@ -106,43 +146,119 @@ function formatOffName(p: Record<string, unknown>): string {
   if (fallback && fi && fallback.toLowerCase() !== fi.toLowerCase()) {
     return `${fallback} / ${fi}`;
   }
-  return en || fi || fallback;
+  const primary = en || fi || fallback;
+  if (primary) return primary;
+
+  const genericFi = String(p.generic_name_fi || "").trim();
+  const genericEn = String(p.generic_name_en || "").trim();
+  const generic = String(p.generic_name || "").trim();
+  const brand = p.brands ? String(p.brands).split(",")[0].trim() : "";
+  if (genericFi && brand) return `${brand} ${genericFi}`;
+  if (genericFi) return genericFi;
+  if (genericEn && brand) return `${brand} ${genericEn}`;
+  if (genericEn) return genericEn;
+  if (generic) return generic;
+  if (brand) return barcode ? `${brand} (${barcode})` : brand;
+  return "";
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function lookupOpenFoodFactsBarcodeDetailed(
+  barcode: string
+): Promise<OffBarcodeLookupResult> {
+  const clean = barcode.replace(/[^0-9A-Za-z]/g, "");
+  if (!clean) return { status: "not_found" };
+
+  const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(clean)}.json`;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { "User-Agent": "LIFTER/1.0 (personal nutrition tracker)" },
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (res.status === 429 || res.status === 503) {
+        const retryHeader = Number(res.headers.get("retry-after"));
+        const waitMs =
+          Number.isFinite(retryHeader) && retryHeader > 0
+            ? Math.min(2500, retryHeader * 1000)
+            : 1500;
+        if (attempt === 0) {
+          await sleep(waitMs);
+          continue;
+        }
+        if (res.status === 429) {
+          return {
+            status: "rate_limited",
+            retryAfterSec:
+              Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : undefined,
+          };
+        }
+        return {
+          status: "upstream_error",
+          message: "Open Food Facts is temporarily unavailable.",
+        };
+      }
+
+      if (res.status === 404) {
+        return { status: "not_found" };
+      }
+
+      if (!res.ok) {
+        return {
+          status: "upstream_error",
+          message: `Open Food Facts returned HTTP ${res.status}.`,
+        };
+      }
+
+      const data = await res.json();
+      if (data?.status !== 1 || !data?.product) {
+        return { status: "not_found" };
+      }
+      const p = data.product as Record<string, unknown>;
+      const name = formatOffName(p, clean) || `Product ${clean}`;
+      const nutrientsPer100g = mapOffNutriments(
+        (p.nutriments || {}) as Record<string, unknown>
+      );
+
+      return {
+        status: "found",
+        food: {
+          externalId: `off:${clean}`,
+          name,
+          brand: p.brands ? String(p.brands).split(",")[0].trim() : undefined,
+          barcode: clean,
+          source: "off",
+          servingSizeG: num(p.serving_quantity) ?? 100,
+          servingLabel: p.serving_size ? String(p.serving_size) : "100g",
+          nutrientsPer100g,
+          hasEmptyNutriments: Object.keys(nutrientsPer100g).length === 0,
+        },
+      };
+    } catch {
+      if (attempt === 0) {
+        await sleep(800);
+        continue;
+      }
+      return {
+        status: "upstream_error",
+        message: "Could not reach Open Food Facts.",
+      };
+    }
+  }
+
+  return { status: "upstream_error", message: "Could not reach Open Food Facts." };
 }
 
 export async function lookupOpenFoodFactsBarcode(
   barcode: string
 ): Promise<ExternalFoodResult | null> {
-  const clean = barcode.replace(/[^0-9A-Za-z]/g, "");
-  if (!clean) return null;
-
-  try {
-    const res = await fetch(
-      `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(clean)}.json`,
-      {
-        headers: { "User-Agent": "LIFTER/1.0 (personal nutrition tracker)" },
-        signal: AbortSignal.timeout(8000),
-      }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data?.status !== 1 || !data?.product) return null;
-    const p = data.product as Record<string, unknown>;
-    const name = formatOffName(p);
-    if (!name) return null;
-
-    return {
-      externalId: `off:${clean}`,
-      name,
-      brand: p.brands ? String(p.brands).split(",")[0].trim() : undefined,
-      barcode: clean,
-      source: "off",
-      servingSizeG: num(p.serving_quantity) ?? 100,
-      servingLabel: p.serving_size ? String(p.serving_size) : "100g",
-      nutrientsPer100g: mapOffNutriments((p.nutriments || {}) as Record<string, unknown>),
-    };
-  } catch {
-    return null;
-  }
+  const result = await lookupOpenFoodFactsBarcodeDetailed(barcode);
+  return result.status === "found" ? result.food : null;
 }
 
 export async function searchOpenFoodFacts(

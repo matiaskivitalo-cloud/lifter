@@ -462,15 +462,26 @@ function FoodPageInner() {
   async function handleBarcodeDetected(barcode: string) {
     setShowBarcode(false);
     flash(`Looking up barcode ${barcode}...`);
-    const res = await fetch(`/api/foods/barcode/${encodeURIComponent(barcode)}`);
-    const json = await res.json();
-    if (json.found && json.food) {
-      setSelectedFood(json.food);
-      setGrams(String(json.food.servingSizeG || 100));
-      setShowAddFood(true);
-    } else {
-      setGeminiState({ open: true, mode: "ingredient", query: "", barcode });
-      flash("Barcode not found — try Gemini lookup or Label Photo.");
+    try {
+      const res = await fetch(`/api/foods/barcode/${encodeURIComponent(barcode)}`);
+      const json = await res.json();
+      if (json.found && json.food) {
+        setSelectedFood(json.food);
+        setGrams(String(json.food.servingSizeG || 100));
+        setShowAddFood(true);
+        if (json.food.hasEmptyNutriments) {
+          flash("Product found, but label data is empty — try AI Label Photo.");
+        }
+      } else if (res.status === 429 || json.rateLimited) {
+        flash(json.message || "Food database temporarily busy — try again in a few seconds.");
+      } else if (res.status === 503 || json.upstreamError) {
+        flash(json.message || "Food database temporarily unreachable — try again or use AI Label Photo.");
+      } else {
+        setGeminiState({ open: true, mode: "ingredient", query: "", barcode });
+        flash("Barcode not found — try Gemini lookup or Label Photo.");
+      }
+    } catch {
+      flash("Network error while looking up barcode. Please try again.");
     }
   }
 
@@ -1670,15 +1681,66 @@ function FoodPageInner() {
                         !topMacroKeys.has(n.key) &&
                         (selectedFood.nutrientsPer100g[n.key] ?? 0) * liveFactor > 0
                     );
+                    const hasNonSodiumMicro = NUTRIENT_CATALOG.some(
+                      (n) =>
+                        (n.category === "vitamin" ||
+                          n.category === "amino" ||
+                          (n.category === "mineral" && n.key !== "sodium")) &&
+                        (selectedFood.nutrientsPer100g[n.key] ?? 0) > 0
+                    );
+                    const isExternalBasic =
+                      (selectedFood.source === "off" || selectedFood.source === "usda") &&
+                      !hasNonSodiumMicro;
+                    const basicBadge = isExternalBasic ? (
+                      <div
+                        className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[11px] border"
+                        style={{
+                          borderColor: "var(--border)",
+                          backgroundColor: "var(--card)",
+                        }}
+                      >
+                        <span style={{ color: "var(--muted)" }}>
+                          Basic label data only
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const name = selectedFood.name;
+                            const barcode = selectedFood.barcode;
+                            setShowAddFood(false);
+                            setSelectedFood(null);
+                            setGeminiState({
+                              open: true,
+                              mode: "ingredient",
+                              query: name,
+                              barcode: barcode || undefined,
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 shrink-0"
+                          style={{
+                            backgroundColor: "var(--primary)",
+                            color: "var(--on-primary)",
+                          }}
+                        >
+                          <Sparkles size={11} /> Enrich with AI
+                        </button>
+                      </div>
+                    ) : null;
+
                     if (!hasAny) {
                       return (
-                        <div className="text-[11px]" style={{ color: "var(--muted)" }}>
-                          No micronutrient details recorded for this food.
+                        <div className="space-y-2">
+                          <div className="text-[11px]" style={{ color: "var(--muted)" }}>
+                            No micronutrient details recorded for this food.
+                          </div>
+                          {basicBadge}
                         </div>
                       );
                     }
                     return (
-                      <div className="max-h-52 overflow-y-auto space-y-2.5 pr-1">
+                      <div className="space-y-2">
+                        {basicBadge}
+                        <div className="max-h-52 overflow-y-auto space-y-2.5 pr-1">
                         {microGroups.map(({ cat, title }) => {
                           const list = NUTRIENT_CATALOG.filter(
                             (n) =>
@@ -1723,6 +1785,7 @@ function FoodPageInner() {
                             </div>
                           );
                         })}
+                        </div>
                       </div>
                     );
                   })()}

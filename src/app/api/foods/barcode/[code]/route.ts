@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseNutrientsJson } from "@/lib/nutrients";
-import { lookupOpenFoodFactsBarcode } from "@/lib/food-apis";
+import { lookupOpenFoodFactsBarcodeDetailed } from "@/lib/food-apis";
 
 export async function GET(
   _req: NextRequest,
@@ -26,14 +26,36 @@ export async function GET(
     });
   }
 
-  // 2. Check Open Food Facts
-  const off = await lookupOpenFoodFactsBarcode(barcode);
-  if (off) {
+  // 2. Check Open Food Facts (with retry & explicit rate-limit/error reporting)
+  const offResult = await lookupOpenFoodFactsBarcodeDetailed(barcode);
+  if (offResult.status === "found") {
     return NextResponse.json({
       found: true,
       source: "off",
-      food: off,
+      food: offResult.food,
     });
+  }
+  if (offResult.status === "rate_limited") {
+    return NextResponse.json(
+      {
+        found: false,
+        rateLimited: true,
+        barcode,
+        message: "Open Food Facts is temporarily busy — wait a few seconds and try scanning again.",
+      },
+      { status: 429 }
+    );
+  }
+  if (offResult.status === "upstream_error") {
+    return NextResponse.json(
+      {
+        found: false,
+        upstreamError: true,
+        barcode,
+        message: "Food database is temporarily unreachable — try again or use AI Label Photo.",
+      },
+      { status: 503 }
+    );
   }
 
   // 3. Not found — caller can offer 1-tap Gemini fallback or label scan
