@@ -114,6 +114,7 @@ function TodayPageInner() {
   const [loading, setLoading] = useState(true);
   const [showWeighModal, setShowWeighModal] = useState(false);
   const [showStreakInfo, setShowStreakInfo] = useState(false);
+  const [calView, setCalView] = useState<"month" | "year">("month");
   const [calMonth, setCalMonth] = useState<{ year: number; month: number }>(() => {
     const [y, m] = todayIsoDate().split("-").map(Number);
     return { year: y, month: m - 1 };
@@ -221,12 +222,32 @@ function TodayPageInner() {
 
   const today = todayIsoDate();
   const [todayY, todayM] = today.split("-").map(Number);
-  const isCurrentCalMonth = calMonth.year === todayY && calMonth.month === todayM - 1;
+  const todayMonthIndex = todayM - 1;
+  const firstTrackedIso = data?.streak?.trackedDates?.[0] ?? today;
+  const [firstY, firstM] = firstTrackedIso.split("-").map(Number);
+  const firstMonthIndex = firstM - 1;
+
+  const clampMonth = (year: number, month: number) => {
+    const idx = year * 12 + month;
+    const minIdx = firstY * 12 + firstMonthIndex;
+    const maxIdx = todayY * 12 + todayMonthIndex;
+    const clamped = Math.max(minIdx, Math.min(maxIdx, idx));
+    return { year: Math.floor(clamped / 12), month: clamped % 12 };
+  };
+  const viewMonth = clampMonth(calMonth.year, calMonth.month);
+  const isFirstCalMonth = viewMonth.year === firstY && viewMonth.month === firstMonthIndex;
+  const isCurrentCalMonth = viewMonth.year === todayY && viewMonth.month === todayMonthIndex;
+  const isFirstCalYear = viewMonth.year <= firstY;
+  const isCurrentCalYear = viewMonth.year >= todayY;
+
   const shiftCalMonth = (delta: -1 | 1) => {
     setCalMonth((prev) => {
       const dt = new Date(Date.UTC(prev.year, prev.month + delta, 1));
-      return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() };
+      return clampMonth(dt.getUTCFullYear(), dt.getUTCMonth());
     });
+  };
+  const shiftCalYear = (delta: -1 | 1) => {
+    setCalMonth((prev) => clampMonth(prev.year + delta, prev.month));
   };
   const isToday = date === today;
   const isYesterday = date === shiftIsoDate(today, -1);
@@ -311,13 +332,32 @@ function TodayPageInner() {
           {/* Expandable Tracking Streak Card */}
           {showStreakInfo && data?.streak && (() => {
             const trackedSet = new Set(data.streak.trackedDates || []);
-            const { leadingBlanks, days } = buildMonthCalendar(calMonth.year, calMonth.month);
-            const monthLabel = new Date(Date.UTC(calMonth.year, calMonth.month, 1)).toLocaleString(
+            const { leadingBlanks, days } = buildMonthCalendar(viewMonth.year, viewMonth.month);
+            const monthLabel = new Date(Date.UTC(viewMonth.year, viewMonth.month, 1)).toLocaleString(
               "en-US",
               { month: "long", year: "numeric", timeZone: "UTC" }
             );
-            const elapsedDays = days.filter((d) => d.iso <= today);
+            const elapsedDays = days.filter((d) => d.iso >= firstTrackedIso && d.iso <= today);
             const trackedInMonth = elapsedDays.filter((d) => trackedSet.has(d.iso)).length;
+
+            const yearStartM = viewMonth.year === firstY ? firstMonthIndex : 0;
+            const yearEndM = viewMonth.year === todayY ? todayMonthIndex : 11;
+            const yearMonths = Array.from(
+              { length: Math.max(0, yearEndM - yearStartM + 1) },
+              (_, i) => {
+                const m = yearStartM + i;
+                const grid = buildMonthCalendar(viewMonth.year, m);
+                const mElapsed = grid.days.filter((d) => d.iso >= firstTrackedIso && d.iso <= today);
+                const mTracked = mElapsed.filter((d) => trackedSet.has(d.iso)).length;
+                const shortLabel = new Date(Date.UTC(viewMonth.year, m, 1)).toLocaleString("en-US", {
+                  month: "short",
+                  timeZone: "UTC",
+                });
+                return { month: m, shortLabel, grid, mElapsed: mElapsed.length, mTracked };
+              }
+            );
+            const yearTracked = yearMonths.reduce((s, m) => s + m.mTracked, 0);
+            const yearElapsed = yearMonths.reduce((s, m) => s + m.mElapsed, 0);
 
             return (
               <section
@@ -376,92 +416,193 @@ function TodayPageInner() {
                   </button>
                 </div>
 
-                {/* Month Tracking Calendar (Green = Tracked, Red = Missed) */}
+                {/* Month / Year Tracking Calendar (Green = Tracked, Red = Missed) */}
                 <div className="pt-2.5 border-t space-y-2.5" style={{ borderColor: "var(--border)" }}>
-                  <div className="flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => shiftCalMonth(-1)}
-                      aria-label="Previous month"
-                      className="w-8 h-8 rounded-full surface-pill flex items-center justify-center"
-                    >
-                      <ChevronLeft size={15} />
-                    </button>
-                    <span className="text-xs font-bold">{monthLabel}</span>
-                    <button
-                      type="button"
-                      onClick={() => shiftCalMonth(1)}
-                      disabled={isCurrentCalMonth}
-                      aria-label="Next month"
-                      className="w-8 h-8 rounded-full surface-pill flex items-center justify-center disabled:opacity-30"
-                    >
-                      <ChevronRight size={15} />
-                    </button>
-                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => (calView === "month" ? shiftCalMonth(-1) : shiftCalYear(-1))}
+                        disabled={calView === "month" ? isFirstCalMonth : isFirstCalYear}
+                        aria-label={calView === "month" ? "Previous month" : "Previous year"}
+                        className="w-8 h-8 rounded-full surface-pill flex items-center justify-center shrink-0 disabled:opacity-30"
+                      >
+                        <ChevronLeft size={15} />
+                      </button>
+                      <span className="text-xs font-bold tabular-nums min-w-[96px] text-center truncate">
+                        {calView === "month" ? monthLabel : String(viewMonth.year)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => (calView === "month" ? shiftCalMonth(1) : shiftCalYear(1))}
+                        disabled={calView === "month" ? isCurrentCalMonth : isCurrentCalYear}
+                        aria-label={calView === "month" ? "Next month" : "Next year"}
+                        className="w-8 h-8 rounded-full surface-pill flex items-center justify-center shrink-0 disabled:opacity-30"
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    </div>
 
-                  <div
-                    className="grid grid-cols-7 text-center text-[10px] font-semibold"
-                    style={{ color: "var(--muted)" }}
-                  >
-                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((wd) => (
-                      <span key={wd}>{wd}</span>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-y-1.5 text-center">
-                    {Array.from({ length: leadingBlanks }).map((_, idx) => (
-                      <div key={`blank-${idx}`} />
-                    ))}
-                    {days.map(({ day, iso }) => {
-                      const isTracked = trackedSet.has(iso);
-                      const isFuture = iso > today;
-                      const isTodayCell = iso === today;
-                      const isSelected = iso === date;
-                      return (
+                    <div className="flex items-center p-0.5 rounded-full surface-pill text-[10px] font-bold shrink-0">
+                      {(["month", "year"] as const).map((mode) => (
                         <button
-                          key={iso}
+                          key={mode}
                           type="button"
-                          disabled={isFuture}
-                          onClick={() => setDate(iso)}
-                          aria-label={`${formatDisplayDate(iso)}: ${
-                            isFuture ? "upcoming" : isTracked ? "tracked" : "missed"
-                          }`}
-                          className="mx-auto w-9 py-1 rounded-xl flex flex-col items-center justify-center border disabled:cursor-default"
-                          style={{
-                            borderColor: isSelected ? "var(--primary)" : "transparent",
-                            opacity: isFuture ? 0.35 : 1,
-                          }}
+                          onClick={() => setCalView(mode)}
+                          className="px-2.5 py-1 rounded-full capitalize"
+                          style={
+                            calView === mode
+                              ? { backgroundColor: "var(--primary)", color: "var(--on-primary)" }
+                              : { color: "var(--muted)" }
+                          }
                         >
-                          <span
-                            className={`text-[11px] tabular-nums leading-none ${
-                              isTodayCell || isSelected ? "font-bold" : "font-medium"
-                            }`}
-                            style={{ color: isFuture ? "var(--muted)" : "var(--text)" }}
-                          >
-                            {day}
-                          </span>
-                          {isFuture ? (
-                            <span className="w-2 h-2 mt-1" />
-                          ) : isTracked ? (
-                            <span
-                              className="w-2 h-2 rounded-full mt-1"
-                              style={{ backgroundColor: "var(--status-ok)" }}
-                            />
-                          ) : isTodayCell ? (
-                            <span
-                              className="w-2 h-2 rounded-full mt-1 border-[1.5px]"
-                              style={{ borderColor: "var(--status-ul)" }}
-                            />
-                          ) : (
-                            <span
-                              className="w-2 h-2 rounded-full mt-1"
-                              style={{ backgroundColor: "var(--status-ul)" }}
-                            />
-                          )}
+                          {mode}
                         </button>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
+
+                  {calView === "month" ? (
+                    <>
+                      <div
+                        className="grid grid-cols-7 text-center text-[10px] font-semibold"
+                        style={{ color: "var(--muted)" }}
+                      >
+                        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((wd) => (
+                          <span key={wd}>{wd}</span>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-7 gap-y-1.5 text-center">
+                        {Array.from({ length: leadingBlanks }).map((_, idx) => (
+                          <div key={`blank-${idx}`} />
+                        ))}
+                        {days.map(({ day, iso }) => {
+                          const isTracked = trackedSet.has(iso);
+                          const isBeforeStart = iso < firstTrackedIso;
+                          const isFuture = iso > today;
+                          const isInactive = isBeforeStart || isFuture;
+                          const isTodayCell = iso === today;
+                          const isSelected = iso === date;
+                          return (
+                            <button
+                              key={iso}
+                              type="button"
+                              disabled={isInactive}
+                              onClick={() => setDate(iso)}
+                              aria-label={`${formatDisplayDate(iso)}: ${
+                                isBeforeStart
+                                  ? "before first tracked day"
+                                  : isFuture
+                                  ? "upcoming"
+                                  : isTracked
+                                  ? "tracked"
+                                  : "missed"
+                              }`}
+                              className="mx-auto w-9 py-1 rounded-xl flex flex-col items-center justify-center border disabled:cursor-default"
+                              style={{
+                                borderColor: isSelected && !isInactive ? "var(--primary)" : "transparent",
+                                opacity: isInactive ? 0.35 : 1,
+                              }}
+                            >
+                              <span
+                                className={`text-[11px] tabular-nums leading-none ${
+                                  isTodayCell || (isSelected && !isInactive) ? "font-bold" : "font-medium"
+                                }`}
+                                style={{ color: isInactive ? "var(--muted)" : "var(--text)" }}
+                              >
+                                {day}
+                              </span>
+                              {isInactive ? (
+                                <span className="w-2 h-2 mt-1" />
+                              ) : isTracked ? (
+                                <span
+                                  className="w-2 h-2 rounded-full mt-1"
+                                  style={{ backgroundColor: "var(--status-ok)" }}
+                                />
+                              ) : isTodayCell ? (
+                                <span
+                                  className="w-2 h-2 rounded-full mt-1 border-[1.5px]"
+                                  style={{ borderColor: "var(--status-ul)" }}
+                                />
+                              ) : (
+                                <span
+                                  className="w-2 h-2 rounded-full mt-1"
+                                  style={{ backgroundColor: "var(--status-ul)" }}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {yearMonths.map(({ month, shortLabel, grid, mElapsed, mTracked }) => (
+                        <button
+                          key={month}
+                          type="button"
+                          onClick={() => {
+                            setCalMonth({ year: viewMonth.year, month });
+                            setCalView("month");
+                          }}
+                          className="surface-pill rounded-xl p-2.5 text-left space-y-2 hover:opacity-90 transition-opacity"
+                        >
+                          <div className="flex items-baseline justify-between gap-1">
+                            <span className="text-[11px] font-bold">{shortLabel}</span>
+                            <span className="text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
+                              {mTracked}/{mElapsed}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-7 gap-[3px]">
+                            {Array.from({ length: grid.leadingBlanks }).map((_, idx) => (
+                              <span key={`yb-${idx}`} className="w-1.5 h-1.5" />
+                            ))}
+                            {grid.days.map(({ iso }) => {
+                              const isTracked = trackedSet.has(iso);
+                              const isBeforeStart = iso < firstTrackedIso;
+                              const isFuture = iso > today;
+                              const isTodayCell = iso === today;
+                              if (isBeforeStart || isFuture) {
+                                return (
+                                  <span
+                                    key={iso}
+                                    className="w-1.5 h-1.5 rounded-full"
+                                    style={{ backgroundColor: "var(--border)", opacity: 0.35 }}
+                                  />
+                                );
+                              }
+                              if (isTracked) {
+                                return (
+                                  <span
+                                    key={iso}
+                                    className="w-1.5 h-1.5 rounded-full"
+                                    style={{ backgroundColor: "var(--status-ok)" }}
+                                  />
+                                );
+                              }
+                              if (isTodayCell) {
+                                return (
+                                  <span
+                                    key={iso}
+                                    className="w-1.5 h-1.5 rounded-full border"
+                                    style={{ borderColor: "var(--status-ul)" }}
+                                  />
+                                );
+                              }
+                              return (
+                                <span
+                                  key={iso}
+                                  className="w-1.5 h-1.5 rounded-full"
+                                  style={{ backgroundColor: "var(--status-ul)" }}
+                                />
+                              );
+                            })}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <div
                     className="flex items-center justify-between text-[10px] pt-1"
@@ -484,7 +625,9 @@ function TodayPageInner() {
                       </span>
                     </div>
                     <span className="tabular-nums font-semibold">
-                      {trackedInMonth} / {elapsedDays.length} days
+                      {calView === "month"
+                        ? `${trackedInMonth} / ${elapsedDays.length} days`
+                        : `${yearTracked} / ${yearElapsed} days`}
                     </span>
                   </div>
                 </div>
