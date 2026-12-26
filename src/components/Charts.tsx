@@ -1,7 +1,63 @@
 "use client";
 
 import { useId, useState } from "react";
-import { formatDisplayDate, formatShortDate } from "@/lib/nutrients";
+import { computeDateTicks, computeNiceYAxis, type DateAxisTick } from "@/lib/chart-axes";
+import { formatDisplayDate } from "@/lib/nutrients";
+
+function DateAxisTicks({
+  ticks,
+  padT,
+  innerH,
+  height,
+}: {
+  ticks: DateAxisTick[];
+  padT: number;
+  innerH: number;
+  height: number;
+}) {
+  return (
+    <g>
+      {ticks.map((tick, idx) => (
+        <g key={`${tick.date}-${idx}`}>
+          {tick.isMonthStart && (
+            <>
+              <line
+                x1={tick.x}
+                y1={padT}
+                x2={tick.x}
+                y2={padT + innerH}
+                stroke="var(--primary)"
+                strokeOpacity="0.18"
+                strokeDasharray="2 3"
+              />
+              <line
+                x1={tick.x}
+                y1={padT + innerH}
+                x2={tick.x}
+                y2={padT + innerH + 4}
+                stroke="var(--text)"
+                strokeOpacity="0.55"
+              />
+            </>
+          )}
+          {tick.showLabel && (
+            <text
+              x={tick.x}
+              y={height - 4}
+              fontSize="9.5"
+              fontWeight={tick.isMonthStart ? "700" : "400"}
+              fill={tick.isMonthStart ? "var(--text)" : "var(--muted)"}
+              textAnchor={tick.anchor}
+              className="tabular-nums"
+            >
+              {tick.label}
+            </text>
+          )}
+        </g>
+      ))}
+    </g>
+  );
+}
 
 function buildSmoothPath(pts: Array<{ x: number; y: number }>): string {
   if (pts.length === 0) return "";
@@ -182,9 +238,11 @@ export function LineTrendChart({
   data,
   unit = "",
   color = "var(--primary)",
-  height = 156,
+  height = 176,
   goal,
   goalLabel,
+  preferredStep,
+  formatTick,
   formatValue,
   emptyMessage = "No data yet for this period.",
 }: {
@@ -194,6 +252,8 @@ export function LineTrendChart({
   height?: number;
   goal?: number;
   goalLabel?: string;
+  preferredStep?: number;
+  formatTick?: (v: number) => string;
   formatValue?: (v: number) => string;
   emptyMessage?: string;
 }) {
@@ -208,10 +268,10 @@ export function LineTrendChart({
     formatValue ? formatValue(v) : `${Math.round(v * 10) / 10}${unit}`;
 
   const w = 340;
-  const padL = 42;
+  const padL = 44;
   const padR = 14;
   const padT = 14;
-  const padB = 22;
+  const padB = 24;
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
 
@@ -219,10 +279,13 @@ export function LineTrendChart({
   if (goal !== undefined) allValues.push(goal);
   const rawMin = Math.min(...allValues);
   const rawMax = Math.max(...allValues);
-  const padSpan = rawMax === rawMin ? Math.max(1, Math.round(rawMax * 0.08 * 10) / 10) : (rawMax - rawMin) * 0.12;
-  const min = Math.max(0, rawMin - padSpan);
-  const max = rawMax + padSpan;
-  const mid = (min + max) / 2;
+  const yAxis = computeNiceYAxis(rawMin, rawMax, {
+    zeroBased: false,
+    preferredStep,
+    maxTicks: 7,
+  });
+  const min = yAxis.min;
+  const max = yAxis.max;
   const range = max - min || 1;
 
   const pts = data.map((d, i) => ({
@@ -242,7 +305,19 @@ export function LineTrendChart({
   const goalY = goal !== undefined ? padT + (1 - (goal - min) / range) * innerH : null;
 
   const tickLabel = (v: number) =>
-    formatValue ? formatValue(v) : String(Math.round(v * 10) / 10);
+    formatTick
+      ? formatTick(v)
+      : formatValue
+      ? formatValue(v)
+      : yAxis.step < 1
+      ? v.toFixed(1)
+      : String(Math.round(v));
+
+  const dateTicks = computeDateTicks(
+    data.map((d) => d.label),
+    pts.map((p) => p.x),
+    { padL, rightX: w - padR }
+  );
 
   return (
     <div className="space-y-1.5">
@@ -277,33 +352,34 @@ export function LineTrendChart({
         </defs>
 
         {/* Gridlines */}
-        {[
-          { y: padT, v: max },
-          { y: padT + innerH / 2, v: mid },
-          { y: padT + innerH, v: min },
-        ].map((g, i) => (
-          <g key={i}>
-            <line
-              x1={padL}
-              y1={g.y}
-              x2={w - padR}
-              y2={g.y}
-              stroke="var(--border)"
-              strokeOpacity={i === 2 ? 0.9 : 0.6}
-              strokeDasharray={i === 2 ? undefined : "3 4"}
-            />
-            <text
-              x={padL - 6}
-              y={g.y + 3}
-              fontSize="9.5"
-              fill="var(--muted)"
-              textAnchor="end"
-              className="tabular-nums"
-            >
-              {tickLabel(g.v)}
-            </text>
-          </g>
-        ))}
+        {yAxis.ticks.map((v, i) => {
+          const y = padT + (1 - (v - min) / range) * innerH;
+          return (
+            <g key={v}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={w - padR}
+                y2={y}
+                stroke="var(--border)"
+                strokeOpacity={i === 0 ? 0.9 : 0.6}
+                strokeDasharray={i === 0 ? undefined : "3 4"}
+              />
+              <text
+                x={padL - 6}
+                y={y + 3}
+                fontSize="9.5"
+                fill="var(--muted)"
+                textAnchor="end"
+                className="tabular-nums"
+              >
+                {tickLabel(v)}
+              </text>
+            </g>
+          );
+        })}
+
+        <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
         {/* Optional reference/goal line */}
         {goalY !== null && (
@@ -388,27 +464,6 @@ export function LineTrendChart({
             </g>
           );
         })}
-
-        {/* X-axis dates */}
-        <text x={padL} y={height - 4} fontSize="9.5" fill="var(--muted)">
-          {formatShortDate(data[0].label)}
-        </text>
-        {data.length >= 5 && (
-          <text
-            x={padL + innerW / 2}
-            y={height - 4}
-            fontSize="9.5"
-            fill="var(--muted)"
-            textAnchor="middle"
-          >
-            {formatShortDate(data[Math.floor(data.length / 2)].label)}
-          </text>
-        )}
-        {data.length > 1 && (
-          <text x={w - padR} y={height - 4} fontSize="9.5" fill="var(--muted)" textAnchor="end">
-            {formatShortDate(data[data.length - 1].label)}
-          </text>
-        )}
       </svg>
     </div>
   );
@@ -416,7 +471,7 @@ export function LineTrendChart({
 
 export function DualWeightChart({
   data,
-  height = 160,
+  height = 180,
 }: {
   data: Array<{ date: string; value: number; avg: number }>;
   height?: number;
@@ -434,20 +489,22 @@ export function DualWeightChart({
   }
 
   const w = 340;
-  const padL = 42;
+  const padL = 44;
   const padR = 14;
   const padT = 14;
-  const padB = 22;
+  const padB = 24;
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
 
   const allVals = data.flatMap((d) => [d.value, d.avg]);
   const rawMin = Math.min(...allVals);
   const rawMax = Math.max(...allVals);
-  const padSpan = rawMax === rawMin ? 0.5 : (rawMax - rawMin) * 0.14;
-  const min = rawMin - padSpan;
-  const max = rawMax + padSpan;
-  const mid = (min + max) / 2;
+  const yAxis = computeNiceYAxis(rawMin, rawMax, {
+    zeroBased: false,
+    maxTicks: 6,
+  });
+  const min = yAxis.min;
+  const max = yAxis.max;
   const range = max - min || 1;
 
   const toXY = (val: number, i: number) => ({
@@ -467,6 +524,11 @@ export function DualWeightChart({
   const activeD = data[displayIdx];
   const activeRawPt = rawPts[displayIdx];
   const activeAvgPt = avgPts[displayIdx];
+  const dateTicks = computeDateTicks(
+    data.map((d) => d.date),
+    rawPts.map((p) => p.x),
+    { padL, rightX: w - padR }
+  );
 
   return (
     <div className="space-y-1.5">
@@ -498,33 +560,34 @@ export function DualWeightChart({
           </linearGradient>
         </defs>
 
-        {[
-          { y: padT, v: max },
-          { y: padT + innerH / 2, v: mid },
-          { y: padT + innerH, v: min },
-        ].map((g, i) => (
-          <g key={i}>
-            <line
-              x1={padL}
-              y1={g.y}
-              x2={w - padR}
-              y2={g.y}
-              stroke="var(--border)"
-              strokeOpacity={i === 2 ? 0.9 : 0.6}
-              strokeDasharray={i === 2 ? undefined : "3 4"}
-            />
-            <text
-              x={padL - 6}
-              y={g.y + 3}
-              fontSize="9.5"
-              fill="var(--muted)"
-              textAnchor="end"
-              className="tabular-nums"
-            >
-              {g.v.toFixed(1)}
-            </text>
-          </g>
-        ))}
+        {yAxis.ticks.map((v, i) => {
+          const y = padT + (1 - (v - min) / range) * innerH;
+          return (
+            <g key={v}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={w - padR}
+                y2={y}
+                stroke="var(--border)"
+                strokeOpacity={i === 0 ? 0.9 : 0.6}
+                strokeDasharray={i === 0 ? undefined : "3 4"}
+              />
+              <text
+                x={padL - 6}
+                y={y + 3}
+                fontSize="9.5"
+                fill="var(--muted)"
+                textAnchor="end"
+                className="tabular-nums"
+              >
+                {yAxis.step < 1 ? v.toFixed(1) : String(Math.round(v))}
+              </text>
+            </g>
+          );
+        })}
+
+        <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
         {areaD && <path d={areaD} fill={`url(#${gradId})`} />}
 
@@ -596,26 +659,6 @@ export function DualWeightChart({
             strokeWidth="1.6"
           />
         )}
-
-        <text x={padL} y={height - 4} fontSize="9.5" fill="var(--muted)">
-          {formatShortDate(data[0].date)}
-        </text>
-        {data.length >= 5 && (
-          <text
-            x={padL + innerW / 2}
-            y={height - 4}
-            fontSize="9.5"
-            fill="var(--muted)"
-            textAnchor="middle"
-          >
-            {formatShortDate(data[Math.floor(data.length / 2)].date)}
-          </text>
-        )}
-        {data.length > 1 && (
-          <text x={w - padR} y={height - 4} fontSize="9.5" fill="var(--muted)" textAnchor="end">
-            {formatShortDate(data[data.length - 1].date)}
-          </text>
-        )}
       </svg>
     </div>
   );
@@ -671,7 +714,7 @@ function buildSteppedGoalPath(
 export function CalorieBarChart({
   data,
   goal,
-  height = 152,
+  height = 184,
 }: {
   data: Array<{
     date: string;
@@ -699,19 +742,30 @@ export function CalorieBarChart({
   const padL = 44;
   const padR = 12;
   const padT = 12;
-  const padB = 22;
+  const padB = 24;
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
   const dayGoals = data.map((d) => d.goal ?? goal);
-  const maxVal = Math.max(
-    ...data.map((d, i) => Math.max(d.calories, dayGoals[i] * 1.12)),
-    1
-  );
-  const midVal = Math.round(maxVal / 2);
+  const rawMax =
+    Math.max(
+      ...data.map((d, i) => Math.max(d.calories, dayGoals[i])),
+      1
+    ) * 1.03;
+  const yAxis = computeNiceYAxis(0, rawMax, {
+    zeroBased: true,
+    preferredStep: 500,
+    maxTicks: 8,
+  });
+  const maxVal = yAxis.max;
   const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
   const toY = (v: number) => padT + (1 - v / maxVal) * innerH;
   const goalPath = buildSteppedGoalPath(dayGoals, startX, barW, gap, toY);
   const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
+  const dateTicks = computeDateTicks(
+    data.map((d) => d.date),
+    centers,
+    { padL, rightX: w - padR }
+  );
 
   const displayIdx = activeIdx !== null && activeIdx < data.length ? activeIdx : data.length - 1;
   const activeD = data[displayIdx];
@@ -745,33 +799,34 @@ export function CalorieBarChart({
         onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, centers))}
         onPointerLeave={() => setActiveIdx(null)}
       >
-        {[
-          { y: padT, v: Math.round(maxVal) },
-          { y: padT + innerH / 2, v: midVal },
-          { y: padT + innerH, v: 0 },
-        ].map((g, i) => (
-          <g key={i}>
-            <line
-              x1={padL}
-              y1={g.y}
-              x2={w - padR}
-              y2={g.y}
-              stroke="var(--border)"
-              strokeOpacity={i === 2 ? 0.9 : 0.6}
-              strokeDasharray={i === 2 ? undefined : "3 4"}
-            />
-            <text
-              x={padL - 6}
-              y={g.y + 3}
-              fontSize="9.5"
-              fill="var(--muted)"
-              textAnchor="end"
-              className="tabular-nums"
-            >
-              {g.v}
-            </text>
-          </g>
-        ))}
+        {yAxis.ticks.map((v, i) => {
+          const y = toY(v);
+          return (
+            <g key={v}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={w - padR}
+                y2={y}
+                stroke="var(--border)"
+                strokeOpacity={i === 0 ? 0.9 : 0.6}
+                strokeDasharray={i === 0 ? undefined : "3 4"}
+              />
+              <text
+                x={padL - 6}
+                y={y + 3}
+                fontSize="9.5"
+                fill="var(--muted)"
+                textAnchor="end"
+                className="tabular-nums"
+              >
+                {Math.round(v)}
+              </text>
+            </g>
+          );
+        })}
+
+        <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
         {data.map((d, i) => {
           const bh = Math.max(2, (d.calories / maxVal) * innerH);
@@ -803,38 +858,6 @@ export function CalorieBarChart({
           strokeWidth="1.7"
           strokeDasharray="4 4"
         />
-
-        {data.length === 1 ? (
-          <text
-            x={centers[0]}
-            y={height - 4}
-            fontSize="9.5"
-            fill="var(--muted)"
-            textAnchor="middle"
-          >
-            {formatShortDate(data[0].date)}
-          </text>
-        ) : (
-          <>
-            <text x={padL} y={height - 4} fontSize="9.5" fill="var(--muted)">
-              {formatShortDate(data[0].date)}
-            </text>
-            {data.length >= 5 && (
-              <text
-                x={padL + innerW / 2}
-                y={height - 4}
-                fontSize="9.5"
-                fill="var(--muted)"
-                textAnchor="middle"
-              >
-                {formatShortDate(data[Math.floor(data.length / 2)].date)}
-              </text>
-            )}
-            <text x={w - padR} y={height - 4} fontSize="9.5" fill="var(--muted)" textAnchor="end">
-              {formatShortDate(data[data.length - 1].date)}
-            </text>
-          </>
-        )}
       </svg>
     </div>
   );
@@ -846,7 +869,7 @@ export function MetricBarChart({
   unit = "",
   barColor = "var(--status-low)",
   goalMetColor = "var(--status-ok)",
-  height = 148,
+  height = 176,
   formatValue,
   emptyMessage = "No activity data synced for this period.",
 }: {
@@ -872,15 +895,20 @@ export function MetricBarChart({
   const padL = 44;
   const padR = 12;
   const padT = 12;
-  const padB = 22;
+  const padB = 24;
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
   const dayGoals = data.map((d) => d.goal ?? goal);
-  const maxVal = Math.max(
-    ...data.map((d, i) => Math.max(d.value, dayGoals[i] ? dayGoals[i]! * 1.1 : 0)),
-    1
-  );
-  const midVal = Math.round(maxVal / 2);
+  const rawMax =
+    Math.max(
+      ...data.map((d, i) => Math.max(d.value, dayGoals[i] ?? 0)),
+      1
+    ) * 1.03;
+  const yAxis = computeNiceYAxis(0, rawMax, {
+    zeroBased: true,
+    maxTicks: 7,
+  });
+  const maxVal = yAxis.max;
   const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
   const toY = (v: number) => padT + (1 - v / maxVal) * innerH;
   const hasGoals = dayGoals.every((g): g is number => g !== undefined);
@@ -888,6 +916,11 @@ export function MetricBarChart({
     ? buildSteppedGoalPath(dayGoals as number[], startX, barW, gap, toY)
     : null;
   const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
+  const dateTicks = computeDateTicks(
+    data.map((d) => d.date),
+    centers,
+    { padL, rightX: w - padR }
+  );
 
   const displayIdx = activeIdx !== null && activeIdx < data.length ? activeIdx : data.length - 1;
   const activeD = data[displayIdx];
@@ -925,33 +958,34 @@ export function MetricBarChart({
         onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, centers))}
         onPointerLeave={() => setActiveIdx(null)}
       >
-        {[
-          { y: padT, v: maxVal },
-          { y: padT + innerH / 2, v: midVal },
-          { y: padT + innerH, v: 0 },
-        ].map((g, i) => (
-          <g key={i}>
-            <line
-              x1={padL}
-              y1={g.y}
-              x2={w - padR}
-              y2={g.y}
-              stroke="var(--border)"
-              strokeOpacity={i === 2 ? 0.9 : 0.6}
-              strokeDasharray={i === 2 ? undefined : "3 4"}
-            />
-            <text
-              x={padL - 6}
-              y={g.y + 3}
-              fontSize="9.5"
-              fill="var(--muted)"
-              textAnchor="end"
-              className="tabular-nums"
-            >
-              {shortTick(g.v)}
-            </text>
-          </g>
-        ))}
+        {yAxis.ticks.map((v, i) => {
+          const y = toY(v);
+          return (
+            <g key={v}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={w - padR}
+                y2={y}
+                stroke="var(--border)"
+                strokeOpacity={i === 0 ? 0.9 : 0.6}
+                strokeDasharray={i === 0 ? undefined : "3 4"}
+              />
+              <text
+                x={padL - 6}
+                y={y + 3}
+                fontSize="9.5"
+                fill="var(--muted)"
+                textAnchor="end"
+                className="tabular-nums"
+              >
+                {shortTick(v)}
+              </text>
+            </g>
+          );
+        })}
+
+        <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
         {data.map((d, i) => {
           const bh = Math.max(2, (d.value / maxVal) * innerH);
@@ -986,26 +1020,6 @@ export function MetricBarChart({
             strokeOpacity="0.9"
           />
         )}
-
-        <text x={padL} y={height - 4} fontSize="9.5" fill="var(--muted)">
-          {formatShortDate(data[0].date)}
-        </text>
-        {data.length >= 5 && (
-          <text
-            x={padL + innerW / 2}
-            y={height - 4}
-            fontSize="9.5"
-            fill="var(--muted)"
-            textAnchor="middle"
-          >
-            {formatShortDate(data[Math.floor(data.length / 2)].date)}
-          </text>
-        )}
-        {data.length > 1 && (
-          <text x={w - padR} y={height - 4} fontSize="9.5" fill="var(--muted)" textAnchor="end">
-            {formatShortDate(data[data.length - 1].date)}
-          </text>
-        )}
       </svg>
     </div>
   );
@@ -1013,7 +1027,7 @@ export function MetricBarChart({
 
 export function StackedBurnChart({
   data,
-  height = 148,
+  height = 176,
 }: {
   data: Array<{ date: string; basalKcal: number; activeKcal: number; totalKcal: number }>;
   height?: number;
@@ -1033,13 +1047,25 @@ export function StackedBurnChart({
   const padL = 44;
   const padR = 12;
   const padT = 12;
-  const padB = 22;
+  const padB = 24;
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
-  const maxVal = Math.max(...data.map((d) => Math.max(d.totalKcal, d.basalKcal + d.activeKcal)), 1) * 1.1;
-  const midVal = Math.round(maxVal / 2);
+  const rawMax =
+    Math.max(...data.map((d) => Math.max(d.totalKcal, d.basalKcal + d.activeKcal)), 1) * 1.03;
+  const yAxis = computeNiceYAxis(0, rawMax, {
+    zeroBased: true,
+    preferredStep: 500,
+    maxTicks: 8,
+  });
+  const maxVal = yAxis.max;
   const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
+  const toY = (v: number) => padT + (1 - v / maxVal) * innerH;
   const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
+  const dateTicks = computeDateTicks(
+    data.map((d) => d.date),
+    centers,
+    { padL, rightX: w - padR }
+  );
 
   const displayIdx = activeIdx !== null && activeIdx < data.length ? activeIdx : data.length - 1;
   const activeD = data[displayIdx];
@@ -1068,33 +1094,34 @@ export function StackedBurnChart({
         onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, centers))}
         onPointerLeave={() => setActiveIdx(null)}
       >
-        {[
-          { y: padT, v: Math.round(maxVal) },
-          { y: padT + innerH / 2, v: midVal },
-          { y: padT + innerH, v: 0 },
-        ].map((g, i) => (
-          <g key={i}>
-            <line
-              x1={padL}
-              y1={g.y}
-              x2={w - padR}
-              y2={g.y}
-              stroke="var(--border)"
-              strokeOpacity={i === 2 ? 0.9 : 0.6}
-              strokeDasharray={i === 2 ? undefined : "3 4"}
-            />
-            <text
-              x={padL - 6}
-              y={g.y + 3}
-              fontSize="9.5"
-              fill="var(--muted)"
-              textAnchor="end"
-              className="tabular-nums"
-            >
-              {g.v}
-            </text>
-          </g>
-        ))}
+        {yAxis.ticks.map((v, i) => {
+          const y = toY(v);
+          return (
+            <g key={v}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={w - padR}
+                y2={y}
+                stroke="var(--border)"
+                strokeOpacity={i === 0 ? 0.9 : 0.6}
+                strokeDasharray={i === 0 ? undefined : "3 4"}
+              />
+              <text
+                x={padL - 6}
+                y={y + 3}
+                fontSize="9.5"
+                fill="var(--muted)"
+                textAnchor="end"
+                className="tabular-nums"
+              >
+                {Math.round(v)}
+              </text>
+            </g>
+          );
+        })}
+
+        <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
         {data.map((d, i) => {
           const x = startX + i * (barW + gap);
@@ -1128,26 +1155,6 @@ export function StackedBurnChart({
             </g>
           );
         })}
-
-        <text x={padL} y={height - 4} fontSize="9.5" fill="var(--muted)">
-          {formatShortDate(data[0].date)}
-        </text>
-        {data.length >= 5 && (
-          <text
-            x={padL + innerW / 2}
-            y={height - 4}
-            fontSize="9.5"
-            fill="var(--muted)"
-            textAnchor="middle"
-          >
-            {formatShortDate(data[Math.floor(data.length / 2)].date)}
-          </text>
-        )}
-        {data.length > 1 && (
-          <text x={w - padR} y={height - 4} fontSize="9.5" fill="var(--muted)" textAnchor="end">
-            {formatShortDate(data[data.length - 1].date)}
-          </text>
-        )}
       </svg>
     </div>
   );

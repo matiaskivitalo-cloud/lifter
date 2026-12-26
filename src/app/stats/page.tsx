@@ -528,6 +528,8 @@ export default function StatsPage() {
             color="#A78BFA"
             goal={8}
             goalLabel="8h"
+            preferredStep={1}
+            formatTick={(v) => `${Math.round(v * 10) / 10}h`}
             formatValue={formatSleepHours}
           />
         </section>
