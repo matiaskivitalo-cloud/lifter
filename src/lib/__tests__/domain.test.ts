@@ -14,6 +14,7 @@ import {
   sumNutrients,
 } from "../nutrients";
 import {
+  buildMonthCalendar,
   calculateAdaptiveTDEE,
   calculateEstimated1RM,
   calculateMovingAverage,
@@ -298,6 +299,21 @@ describe("Workout & biometric analytics", () => {
       ),
       { current: 2, best: 2, trackedToday: true }
     );
+  });
+
+  it("builds Monday-first month calendar grids accurately", () => {
+    const dec2026 = buildMonthCalendar(2026, 11); // Dec 1, 2026 is Tuesday
+    assert.equal(dec2026.leadingBlanks, 1);
+    assert.equal(dec2026.days.length, 31);
+    assert.equal(dec2026.days[0].iso, "2026-12-01");
+    assert.equal(dec2026.days[30].iso, "2026-12-31");
+
+    const nov2026 = buildMonthCalendar(2026, 10); // Nov 1, 2026 is Sunday
+    assert.equal(nov2026.leadingBlanks, 6);
+    assert.equal(nov2026.days.length, 30);
+
+    const feb2024 = buildMonthCalendar(2024, 1); // leap year
+    assert.equal(feb2024.days.length, 29);
   });
 });
 

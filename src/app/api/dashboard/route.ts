@@ -290,7 +290,10 @@ export async function GET(req: NextRequest) {
           }
         : null,
       weeklyMuscleVolume,
-      streak,
+      streak: {
+        ...streak,
+        trackedDates: [...trackedDateSet].sort(),
+      },
     });
   } catch (err) {
     console.error("Dashboard API error:", err);

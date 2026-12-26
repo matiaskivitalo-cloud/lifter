@@ -282,3 +282,31 @@ export function calculateTrackingStreak(
 
   return { current, best, trackedToday };
 }
+
+export interface CalendarDayCell {
+  day: number;
+  iso: string;
+}
+
+/**
+ * Builds a Monday-first month calendar grid with leading blank slot count
+ * and ISO YYYY-MM-DD strings for every day of the month.
+ */
+export function buildMonthCalendar(
+  year: number,
+  monthIndex: number
+): { leadingBlanks: number; days: CalendarDayCell[] } {
+  const firstDayUtc = new Date(Date.UTC(year, monthIndex, 1)).getUTCDay(); // 0=Sun..6=Sat
+  const leadingBlanks = (firstDayUtc + 6) % 7; // 0=Mon..6=Sun
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const mm = String(monthIndex + 1).padStart(2, "0");
+
+  const days: CalendarDayCell[] = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    days.push({
+      day: d,
+      iso: `${year}-${mm}-${String(d).padStart(2, "0")}`,
+    });
+  }
+  return { leadingBlanks, days };
+}

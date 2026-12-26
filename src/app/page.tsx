@@ -21,6 +21,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { ProgressRing, Sparkline } from "@/components/Charts";
 import { Toast } from "@/components/Toast";
+import { buildMonthCalendar } from "@/lib/analytics";
 import {
   NUTRIENT_CATALOG,
   defaultSupplementLogStep,
@@ -101,6 +102,7 @@ interface DashboardData {
     current: number;
     best: number;
     trackedToday: boolean;
+    trackedDates?: string[];
   };
 }
 
@@ -112,6 +114,10 @@ function TodayPageInner() {
   const [loading, setLoading] = useState(true);
   const [showWeighModal, setShowWeighModal] = useState(false);
   const [showStreakInfo, setShowStreakInfo] = useState(false);
+  const [calMonth, setCalMonth] = useState<{ year: number; month: number }>(() => {
+    const [y, m] = todayIsoDate().split("-").map(Number);
+    return { year: y, month: m - 1 };
+  });
   const [weightInput, setWeightInput] = useState("");
   const [toast, setToast] = useState<{ message: string; onUndo?: () => void }>({ message: "" });
   const latestWeightRef = useRef<number | null>(null);
@@ -214,6 +220,14 @@ function TodayPageInner() {
   const creatine = Math.round((data?.totals.creatine ?? 0) * 10) / 10;
 
   const today = todayIsoDate();
+  const [todayY, todayM] = today.split("-").map(Number);
+  const isCurrentCalMonth = calMonth.year === todayY && calMonth.month === todayM - 1;
+  const shiftCalMonth = (delta: -1 | 1) => {
+    setCalMonth((prev) => {
+      const dt = new Date(Date.UTC(prev.year, prev.month + delta, 1));
+      return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() };
+    });
+  };
   const isToday = date === today;
   const isYesterday = date === shiftIsoDate(today, -1);
   const heading = isToday ? "Today" : isYesterday ? "Yesterday" : formatDisplayDate(date);
@@ -295,62 +309,188 @@ function TodayPageInner() {
       ) : (
         <>
           {/* Expandable Tracking Streak Card */}
-          {showStreakInfo && data?.streak && (
-            <section
-              className="bento-card p-3.5 flex items-start justify-between gap-3 border"
-              style={{
-                borderColor:
-                  data.streak.trackedToday && data.streak.current > 0
-                    ? "color-mix(in srgb, #F97316 40%, var(--border))"
-                    : "var(--border)",
-              }}
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{
-                    backgroundColor:
-                      data.streak.current > 0
-                        ? "color-mix(in srgb, #F97316 14%, var(--surface))"
-                        : "var(--surface)",
-                  }}
-                >
-                  <Flame
-                    size={18}
-                    fill={data.streak.trackedToday && data.streak.current > 0 ? "#F97316" : "none"}
-                    color={data.streak.current > 0 ? "#F97316" : "var(--muted)"}
-                  />
-                </div>
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
-                    <span>{data.streak.current}-day streak</span>
-                    <span
-                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full surface-pill tabular-nums"
-                      style={{ color: "var(--muted)" }}
+          {showStreakInfo && data?.streak && (() => {
+            const trackedSet = new Set(data.streak.trackedDates || []);
+            const { leadingBlanks, days } = buildMonthCalendar(calMonth.year, calMonth.month);
+            const monthLabel = new Date(Date.UTC(calMonth.year, calMonth.month, 1)).toLocaleString(
+              "en-US",
+              { month: "long", year: "numeric", timeZone: "UTC" }
+            );
+            const elapsedDays = days.filter((d) => d.iso <= today);
+            const trackedInMonth = elapsedDays.filter((d) => trackedSet.has(d.iso)).length;
+
+            return (
+              <section
+                className="bento-card p-3.5 space-y-3 border"
+                style={{
+                  borderColor:
+                    data.streak.trackedToday && data.streak.current > 0
+                      ? "color-mix(in srgb, #F97316 40%, var(--border))"
+                      : "var(--border)",
+                }}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor:
+                          data.streak.current > 0
+                            ? "color-mix(in srgb, #F97316 14%, var(--surface))"
+                            : "var(--surface)",
+                      }}
                     >
-                      Best: {data.streak.best}d
+                      <Flame
+                        size={18}
+                        fill={data.streak.trackedToday && data.streak.current > 0 ? "#F97316" : "none"}
+                        color={data.streak.current > 0 ? "#F97316" : "var(--muted)"}
+                      />
+                    </div>
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                        <span>{data.streak.current}-day streak</span>
+                        <span
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full surface-pill tabular-nums"
+                          style={{ color: "var(--muted)" }}
+                        >
+                          Best: {data.streak.best}d
+                        </span>
+                      </div>
+                      <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+                        {data.streak.trackedToday && data.streak.current > 0
+                          ? "Today is tracked — streak locked in."
+                          : data.streak.current > 0
+                          ? "Log a meal, weigh-in, supplement, or workout today to keep your streak alive."
+                          : "Log a meal, weigh-in, supplement, or workout to start your streak."}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowStreakInfo(false)}
+                    aria-label="Close streak info"
+                    className="w-7 h-7 rounded-full surface-pill flex items-center justify-center shrink-0"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+
+                {/* Month Tracking Calendar (Green = Tracked, Red = Missed) */}
+                <div className="pt-2.5 border-t space-y-2.5" style={{ borderColor: "var(--border)" }}>
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => shiftCalMonth(-1)}
+                      aria-label="Previous month"
+                      className="w-8 h-8 rounded-full surface-pill flex items-center justify-center"
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                    <span className="text-xs font-bold">{monthLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => shiftCalMonth(1)}
+                      disabled={isCurrentCalMonth}
+                      aria-label="Next month"
+                      className="w-8 h-8 rounded-full surface-pill flex items-center justify-center disabled:opacity-30"
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+
+                  <div
+                    className="grid grid-cols-7 text-center text-[10px] font-semibold"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((wd) => (
+                      <span key={wd}>{wd}</span>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-y-1.5 text-center">
+                    {Array.from({ length: leadingBlanks }).map((_, idx) => (
+                      <div key={`blank-${idx}`} />
+                    ))}
+                    {days.map(({ day, iso }) => {
+                      const isTracked = trackedSet.has(iso);
+                      const isFuture = iso > today;
+                      const isTodayCell = iso === today;
+                      const isSelected = iso === date;
+                      return (
+                        <button
+                          key={iso}
+                          type="button"
+                          disabled={isFuture}
+                          onClick={() => setDate(iso)}
+                          aria-label={`${formatDisplayDate(iso)}: ${
+                            isFuture ? "upcoming" : isTracked ? "tracked" : "missed"
+                          }`}
+                          className="mx-auto w-9 py-1 rounded-xl flex flex-col items-center justify-center border disabled:cursor-default"
+                          style={{
+                            borderColor: isSelected ? "var(--primary)" : "transparent",
+                            opacity: isFuture ? 0.35 : 1,
+                          }}
+                        >
+                          <span
+                            className={`text-[11px] tabular-nums leading-none ${
+                              isTodayCell || isSelected ? "font-bold" : "font-medium"
+                            }`}
+                            style={{ color: isFuture ? "var(--muted)" : "var(--text)" }}
+                          >
+                            {day}
+                          </span>
+                          {isFuture ? (
+                            <span className="w-2 h-2 mt-1" />
+                          ) : isTracked ? (
+                            <span
+                              className="w-2 h-2 rounded-full mt-1"
+                              style={{ backgroundColor: "var(--status-ok)" }}
+                            />
+                          ) : isTodayCell ? (
+                            <span
+                              className="w-2 h-2 rounded-full mt-1 border-[1.5px]"
+                              style={{ borderColor: "var(--status-ul)" }}
+                            />
+                          ) : (
+                            <span
+                              className="w-2 h-2 rounded-full mt-1"
+                              style={{ backgroundColor: "var(--status-ul)" }}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    className="flex items-center justify-between text-[10px] pt-1"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: "var(--status-ok)" }}
+                        />
+                        Tracked
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: "var(--status-ul)" }}
+                        />
+                        Missed
+                      </span>
+                    </div>
+                    <span className="tabular-nums font-semibold">
+                      {trackedInMonth} / {elapsedDays.length} days
                     </span>
                   </div>
-                  <p className="text-[11px]" style={{ color: "var(--muted)" }}>
-                    {data.streak.trackedToday && data.streak.current > 0
-                      ? "Today is tracked — streak locked in."
-                      : data.streak.current > 0
-                      ? "Log a meal, weigh-in, supplement, or workout today to keep your streak alive."
-                      : "Log a meal, weigh-in, supplement, or workout to start your streak."}
-                  </p>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowStreakInfo(false)}
-                aria-label="Close streak info"
-                className="w-7 h-7 rounded-full surface-pill flex items-center justify-center shrink-0"
-                style={{ color: "var(--muted)" }}
-              >
-                <X size={13} />
-              </button>
-            </section>
-          )}
+              </section>
+            );
+          })()}
 
           {/* UL Alert Banner (Distinct Crimson) */}
           {data && data.ulExceeded.length > 0 && (
