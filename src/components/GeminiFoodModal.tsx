@@ -13,6 +13,7 @@ interface GeminiFoodModalProps {
   date: string;
   onClose: () => void;
   onSaved: () => void;
+  onCreateCustom?: (barcode: string) => void;
 }
 
 interface ReviewItem {
@@ -46,6 +47,7 @@ export function GeminiFoodModal({
   date,
   onClose,
   onSaved,
+  onCreateCustom,
 }: GeminiFoodModalProps) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [query, setQuery] = useState(initialQuery);
@@ -123,6 +125,7 @@ export function GeminiFoodModal({
           {
             name: est.name,
             brand: est.brand,
+            barcode: initialBarcode || undefined,
             servingSizeG: est.servingSizeG || 100,
             servingLabel: est.servingLabel || "100g",
             gramsToLog: est.servingSizeG || 100,
@@ -216,6 +219,28 @@ export function GeminiFoodModal({
             <X size={16} />
           </button>
         </div>
+
+        {initialBarcode && onCreateCustom && (
+          <div
+            className="text-xs p-3 rounded-xl border space-y-2"
+            style={{
+              borderColor: "var(--border)",
+              backgroundColor: "var(--surface)",
+            }}
+          >
+            <div style={{ color: "var(--muted)" }}>
+              Barcode <strong className="tabular-nums" style={{ color: "var(--text)" }}>{initialBarcode}</strong> not found — use AI below or enter it manually.
+            </div>
+            <button
+              type="button"
+              onClick={() => onCreateCustom(initialBarcode)}
+              className="w-full min-h-[38px] rounded-xl text-xs font-bold"
+              style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+            >
+              Create Custom Food Manually
+            </button>
+          </div>
+        )}
 
         {/* Mode Switch */}
         {aiConfigured === false && (

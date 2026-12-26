@@ -149,6 +149,7 @@ function FoodPageInner() {
 
   // Barcode & Gemini modals
   const [showBarcode, setShowBarcode] = useState(searchParams.get("barcode") === "1");
+  const [barcodeTarget, setBarcodeTarget] = useState<"lookup" | "custom">("lookup");
   const [geminiState, setGeminiState] = useState<{
     open: boolean;
     mode: "ingredient" | "label" | "meal";
@@ -496,6 +497,12 @@ function FoodPageInner() {
 
   async function handleBarcodeDetected(barcode: string) {
     setShowBarcode(false);
+    if (barcodeTarget === "custom") {
+      setBarcodeTarget("lookup");
+      setCfBarcode(barcode);
+      flash(`Scanned barcode ${barcode}`);
+      return;
+    }
     flash(`Looking up barcode ${barcode}...`);
     try {
       const res = await fetch(`/api/foods/barcode/${encodeURIComponent(barcode)}`);
@@ -628,7 +635,10 @@ function FoodPageInner() {
               <Plus size={16} /> Add Food
             </button>
             <button
-              onClick={() => setShowBarcode(true)}
+              onClick={() => {
+                setBarcodeTarget("lookup");
+                setShowBarcode(true);
+              }}
               className="bento-card min-h-[58px] py-2 flex flex-col items-center justify-center gap-1"
             >
               <Camera size={16} /> Barcode
@@ -1580,12 +1590,24 @@ function FoodPageInner() {
                     </div>
                     <label className="block space-y-1">
                       <span style={{ color: "var(--muted)" }}>Barcode (EAN/UPC, optional)</span>
-                      <input
-                        value={cfBarcode}
-                        onChange={(e) => setCfBarcode(e.target.value)}
-                        placeholder="e.g., 6410405001234"
-                        className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
-                      />
+                      <div className="flex gap-2">
+                        <input
+                          value={cfBarcode}
+                          onChange={(e) => setCfBarcode(e.target.value)}
+                          placeholder="e.g., 6410405001234"
+                          className="flex-1 min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBarcodeTarget("custom");
+                            setShowBarcode(true);
+                          }}
+                          className="px-3.5 min-h-[40px] rounded-xl surface-pill text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                        >
+                          <Camera size={14} /> Scan
+                        </button>
+                      </div>
                     </label>
 
                     <div className="text-[11px] font-semibold pt-1" style={{ color: "var(--muted)" }}>
@@ -1838,6 +1860,7 @@ function FoodPageInner() {
                   <button
                     onClick={() => {
                       setShowAddFood(false);
+                      setBarcodeTarget("lookup");
                       setShowBarcode(true);
                     }}
                     className="surface-pill rounded-xl min-h-[40px] flex items-center justify-center gap-1"
@@ -2260,7 +2283,10 @@ function FoodPageInner() {
 
       {showBarcode && (
         <BarcodeScannerModal
-          onClose={() => setShowBarcode(false)}
+          onClose={() => {
+            setShowBarcode(false);
+            setBarcodeTarget("lookup");
+          }}
           onDetected={handleBarcodeDetected}
         />
       )}
@@ -2273,6 +2299,13 @@ function FoodPageInner() {
           mealGroupId={activeGroupId}
           date={date}
           onClose={() => setGeminiState({ open: false, mode: "ingredient" })}
+          onCreateCustom={(barcode) => {
+            setGeminiState({ open: false, mode: "ingredient" });
+            setCfBarcode(barcode);
+            setSelectedFood(null);
+            setAddFoodMode("custom");
+            setShowAddFood(true);
+          }}
           onSaved={() => {
             flash("Saved AI estimate!");
             loadData(date);

@@ -239,7 +239,7 @@ export function BarcodeScannerModal({ onClose, onDetected }: BarcodeScannerModal
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-3">
+    <div className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center bg-black/75 p-3">
       <div className="w-full max-w-md bento-card p-4 space-y-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 font-bold text-sm">
