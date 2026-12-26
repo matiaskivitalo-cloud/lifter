@@ -11,6 +11,7 @@ import {
   Droplets,
   Dumbbell,
   Footprints,
+  Pill,
   Scale,
   Sparkles,
   Zap,
@@ -18,7 +19,16 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { ProgressRing, Sparkline } from "@/components/Charts";
 import { Toast } from "@/components/Toast";
-import { formatDisplayDate, shiftIsoDate, todayIsoDate } from "@/lib/nutrients";
+import {
+  NUTRIENT_CATALOG,
+  defaultSupplementLogStep,
+  formatDisplayDate,
+  roundNutrient,
+  shiftIsoDate,
+  todayIsoDate,
+} from "@/lib/nutrients";
+
+const CATALOG_BY_KEY = new Map(NUTRIENT_CATALOG.map((n) => [n.key, n]));
 
 interface DashboardData {
   date: string;
@@ -42,6 +52,24 @@ interface DashboardData {
   rdiCoveragePct: number;
   ulExceeded: Array<{ key: string; name: string; amount: number; unit: string; upperLimit: number | null; ulExcess?: number }>;
   lowNutrientsCount: number;
+  nutrientStatuses?: Array<{
+    id: string;
+    key: string;
+    name: string;
+    category: string;
+    unit: string;
+    rdi: number;
+    amount: number;
+    isCustom?: boolean;
+    nutrients?: Record<string, number>;
+  }>;
+  quickLogs?: Array<{
+    id: string;
+    nutrientKey: string;
+    label: string;
+    amount: number;
+    unit: string;
+  }>;
   weight: {
     latest: { date: string; value: number; avg: number } | null;
     delta7d: number | null;
@@ -77,7 +105,7 @@ function TodayPageInner() {
   const [loading, setLoading] = useState(true);
   const [showWeighModal, setShowWeighModal] = useState(false);
   const [weightInput, setWeightInput] = useState("");
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<{ message: string; onUndo?: () => void }>({ message: "" });
   const latestWeightRef = useRef<number | null>(null);
 
   const load = useCallback(async (targetDate: string) => {
@@ -111,18 +139,31 @@ function TodayPageInner() {
     }
   }, [searchParams, router]);
 
-  function flash(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(""), 2500);
+  function flash(message: string, onUndo?: () => void) {
+    setToast({ message, onUndo });
+    setTimeout(() => {
+      setToast((curr) => (curr.message === message ? { message: "" } : curr));
+    }, onUndo ? 4500 : 2500);
   }
 
   async function logQuick(nutrientKey: string, label: string, amount: number, unit: string) {
-    await fetch("/api/quick-logs", {
+    const res = await fetch("/api/quick-logs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ date, nutrientKey, label, amount, unit }),
     });
-    flash(`Added +${amount} ${unit} ${label}`);
+    const json = res.ok ? await res.json() : null;
+    const createdId: string | undefined = json?.log?.id;
+    flash(
+      `Added +${amount} ${unit} ${label}`,
+      createdId
+        ? async () => {
+            await fetch(`/api/quick-logs?id=${createdId}`, { method: "DELETE" });
+            setToast({ message: "" });
+            load(date);
+          }
+        : undefined
+    );
     load(date);
   }
 
@@ -351,6 +392,75 @@ function TodayPageInner() {
             </Link>
           </div>
 
+          {/* Custom Supplements 1-Tap Strip */}
+          {(() => {
+            const customSupplements = (data?.nutrientStatuses || []).filter(
+              (n) =>
+                n.isCustom ||
+                (n.category === "custom" &&
+                  n.key !== "creatine" &&
+                  Object.keys(n.nutrients || {}).length > 0)
+            );
+            if (customSupplements.length === 0) return null;
+            return (
+              <section className="bento-card p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold flex items-center gap-1.5">
+                    <Pill size={14} /> Custom Supplements
+                  </span>
+                  <Link
+                    href="/settings"
+                    className="text-[10px] font-semibold"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    Manage
+                  </Link>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {customSupplements.map((n) => {
+                    const step = defaultSupplementLogStep(n.unit, n.rdi);
+                    const met = n.rdi > 0 && n.amount >= n.rdi;
+                    const contribSummary = Object.entries(n.nutrients || {})
+                      .filter(([, v]) => v > 0)
+                      .map(([k, v]) => {
+                        const def = CATALOG_BY_KEY.get(k);
+                        return `+${roundNutrient(v * step)}${def?.unit || ""} ${def?.name || k}`;
+                      })
+                      .join(", ");
+                    return (
+                      <button
+                        key={n.key}
+                        type="button"
+                        onClick={() => logQuick(n.key, n.name, step, n.unit)}
+                        className="surface-pill rounded-xl p-2.5 text-left space-y-0.5 active:scale-95 transition-transform"
+                      >
+                        <div className="text-[11px] font-bold truncate">
+                          +{step} {n.unit} {n.name}
+                        </div>
+                        <div
+                          className="text-[10px] tabular-nums font-semibold"
+                          style={{ color: met ? "var(--status-ok)" : "var(--muted)" }}
+                        >
+                          {roundNutrient(n.amount)}
+                          {n.rdi > 0 ? ` / ${n.rdi}` : ""} {n.unit} today
+                        </div>
+                        {contribSummary && (
+                          <div
+                            className="text-[10px] truncate"
+                            style={{ color: "var(--muted)" }}
+                            title={contribSummary}
+                          >
+                            {contribSummary}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
+
           {/* 2-Column Bento Row: Weight + Next/Active Workout */}
           <div className="grid grid-cols-2 gap-3">
             {/* Weight Tile */}
@@ -541,7 +651,11 @@ function TodayPageInner() {
         </div>
       )}
 
-      <Toast message={toast} />
+      <Toast
+        message={toast.message}
+        onUndo={toast.onUndo}
+        onDismiss={() => setToast({ message: "" })}
+      />
     </AppShell>
   );
 }

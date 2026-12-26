@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { parseNutrientsJson } from "@/lib/nutrients";
 
 const createSchema = z.object({
   name: z.string().min(1).max(60),
   unit: z.string().min(1).max(20),
   rdi: z.number().min(0),
   upperLimit: z.number().positive().nullable().optional(),
+  nutrients: z.record(z.string(), z.number().min(0)).optional(),
 });
 
 const updateSchema = z.object({
@@ -15,12 +17,28 @@ const updateSchema = z.object({
   upperLimit: z.number().positive().nullable().optional(),
   name: z.string().min(1).max(60).optional(),
   unit: z.string().min(1).max(20).optional(),
+  nutrients: z.record(z.string(), z.number().min(0)).optional(),
 });
 
+function sanitizeNutrients(map?: Record<string, number>): string {
+  if (!map) return "{}";
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+      out[k] = v;
+    }
+  }
+  return JSON.stringify(out);
+}
+
 export async function GET() {
-  const nutrients = await prisma.nutrientTarget.findMany({
+  const rows = await prisma.nutrientTarget.findMany({
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
+  const nutrients = rows.map((n) => ({
+    ...n,
+    nutrients: parseNutrientsJson(n.nutrientsJson),
+  }));
   return NextResponse.json({ nutrients });
 }
 
@@ -44,11 +62,20 @@ export async function POST(req: NextRequest) {
         unit: parsed.data.unit,
         rdi: parsed.data.rdi,
         upperLimit: parsed.data.upperLimit ?? null,
+        nutrientsJson: sanitizeNutrients(parsed.data.nutrients),
         isCustom: true,
         sortOrder: 90,
       },
     });
-    return NextResponse.json({ nutrient }, { status: 201 });
+    return NextResponse.json(
+      {
+        nutrient: {
+          ...nutrient,
+          nutrients: parseNutrientsJson(nutrient.nutrientsJson),
+        },
+      },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Nutrients POST error:", err);
     return NextResponse.json({ error: "Failed to add custom nutrient." }, { status: 500 });
@@ -62,12 +89,20 @@ export async function PUT(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
     }
-    const { id, ...fields } = parsed.data;
+    const { id, nutrients, ...fields } = parsed.data;
     const nutrient = await prisma.nutrientTarget.update({
       where: { id },
-      data: fields,
+      data: {
+        ...fields,
+        ...(nutrients !== undefined ? { nutrientsJson: sanitizeNutrients(nutrients) } : {}),
+      },
     });
-    return NextResponse.json({ nutrient });
+    return NextResponse.json({
+      nutrient: {
+        ...nutrient,
+        nutrients: parseNutrientsJson(nutrient.nutrientsJson),
+      },
+    });
   } catch (err) {
     console.error("Nutrients PUT error:", err);
     return NextResponse.json({ error: "Failed to update nutrient target." }, { status: 500 });

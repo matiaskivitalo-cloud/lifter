@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyQuickLogTotals,
   computeNutrientRatios,
+  defaultSupplementLogStep,
   formatDisplayDate,
   formatShortDate,
   getNutrientStatus,
@@ -128,6 +130,33 @@ describe("Nutrition helpers", () => {
     assert.equal(formatDisplayDate("2026-12-23"), "23 12 2026");
     assert.equal(formatDisplayDate("2026-01-05T14:30:00.000Z"), "05 01 2026");
     assert.equal(formatShortDate("2026-12-23"), "23 12");
+  });
+
+  it("folds custom supplement micronutrient contributions into daily totals", () => {
+    const { totals, loggedWaterMl } = applyQuickLogTotals(
+      { vitaminD: 12, magnesium: 100, water: 400 },
+      [
+        { nutrientKey: "custom_vitd", amount: 1 },
+        { nutrientKey: "custom_zma", amount: 2 },
+        { nutrientKey: "custom_drink", amount: 1 },
+      ],
+      {
+        custom_vitd: { vitaminD: 50, custom_vitd: 99 }, // self-key ignored
+        custom_zma: { magnesium: 150, zinc: 7.5, vitaminB6: 2.5 },
+        custom_drink: { water: 250, sodium: 500 },
+      }
+    );
+    assert.equal(totals.custom_vitd, 1);
+    assert.equal(totals.vitaminD, 62);
+    assert.equal(totals.custom_zma, 2);
+    assert.equal(totals.magnesium, 400);
+    assert.equal(totals.zinc, 15);
+    assert.equal(totals.vitaminB6, 5);
+    assert.equal(totals.sodium, 500);
+    assert.equal(totals.water, 650);
+    assert.equal(loggedWaterMl, 250);
+    assert.equal(defaultSupplementLogStep("capsule", 2), 1);
+    assert.equal(defaultSupplementLogStep("g", 5), 5);
   });
 });
 

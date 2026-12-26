@@ -41,15 +41,16 @@ model GoalHistory {
 }
 
 model NutrientTarget {
-  id         String  @id @default(cuid())
-  key        String  @unique
-  name       String
-  category   String  // macro | fat | vitamin | mineral | amino | other | custom
-  unit       String
-  rdi        Float
-  upperLimit Float?
-  isCustom   Boolean @default(false)
-  sortOrder  Int     @default(0)
+  id            String  @id @default(cuid())
+  key           String  @unique
+  name          String
+  category      String  // macro | fat | vitamin | mineral | amino | other | custom
+  unit          String
+  rdi           Float
+  upperLimit    Float?
+  nutrientsJson String  @default("{}")
+  isCustom      Boolean @default(false)
+  sortOrder     Int     @default(0)
 }
 
 model FoodItem {

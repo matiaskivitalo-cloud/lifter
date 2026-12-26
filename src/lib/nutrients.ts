@@ -476,3 +476,71 @@ export function rebalanceMacroGoals(
     overflowKcal,
   };
 }
+
+/**
+ * Folds QuickLogEntry rows (water, creatine, caffeine, custom supplements) into
+ * daily nutrient totals, expanding each logged supplement's configured
+ * `nutrientsJson` contribution map (per 1 logged unit).
+ */
+export function applyQuickLogTotals(
+  baseTotals: NutrientMap,
+  quickLogs: Array<{ nutrientKey: string; amount: number }>,
+  targetNutrientsByKey: Record<string, NutrientMap>
+): { totals: NutrientMap; loggedWaterMl: number } {
+  const totals: NutrientMap = { ...baseTotals };
+  let loggedWaterMl = 0;
+
+  for (const q of quickLogs) {
+    if (!Number.isFinite(q.amount) || q.amount <= 0) continue;
+    totals[q.nutrientKey] = roundNutrient((totals[q.nutrientKey] ?? 0) + q.amount);
+    if (q.nutrientKey === "water") {
+      loggedWaterMl += q.amount;
+    }
+
+    const contrib = targetNutrientsByKey[q.nutrientKey];
+    if (!contrib) continue;
+
+    for (const [k, perUnit] of Object.entries(contrib)) {
+      if (k === q.nutrientKey) continue; // avoid double-counting self
+      if (!Number.isFinite(perUnit) || perUnit <= 0) continue;
+      const added = perUnit * q.amount;
+      totals[k] = roundNutrient((totals[k] ?? 0) + added);
+      if (k === "water") {
+        loggedWaterMl += added;
+      }
+    }
+  }
+
+  return { totals, loggedWaterMl: Math.round(loggedWaterMl) };
+}
+
+const SINGLE_UNIT_WORDS = new Set([
+  "capsule",
+  "capsules",
+  "tablet",
+  "tablets",
+  "pill",
+  "pills",
+  "serving",
+  "servings",
+  "drop",
+  "drops",
+  "scoop",
+  "scoops",
+  "softgel",
+  "softgels",
+  "gummy",
+  "gummies",
+  "pack",
+  "packs",
+  "pouch",
+  "pouches",
+]);
+
+export function defaultSupplementLogStep(unit: string, rdi: number): number {
+  const u = unit.trim().toLowerCase();
+  if (SINGLE_UNIT_WORDS.has(u)) return 1;
+  if (Number.isFinite(rdi) && rdi > 0 && rdi <= 2) return rdi > 1 ? 1 : rdi;
+  if (Number.isFinite(rdi) && rdi > 0) return rdi;
+  return 1;
+}

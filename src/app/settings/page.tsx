@@ -9,10 +9,12 @@ import {
   EyeOff,
   Lock,
   LogOut,
+  Plus,
   RefreshCw,
   Smartphone,
   Trash2,
   Unlock,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useTheme } from "@/components/ThemeProvider";
@@ -20,6 +22,8 @@ import { Toast } from "@/components/Toast";
 import {
   type MacroGoalField,
   type MacroLocks,
+  NUTRIENT_CATALOG,
+  normalizeSearchText,
   rebalanceMacroGoals,
   recomputeForLocks,
 } from "@/lib/nutrients";
@@ -44,7 +48,36 @@ interface NutrientTarget {
   unit: string;
   rdi: number;
   upperLimit: number | null;
+  nutrients?: Record<string, number>;
   isCustom: boolean;
+}
+
+const SUPPLEMENT_CANDIDATES = NUTRIENT_CATALOG.filter((n) => n.category !== "custom");
+const QUICK_PICK_KEYS = [
+  "vitaminD",
+  "magnesium",
+  "zinc",
+  "omega3",
+  "vitaminC",
+  "vitaminB12",
+  "vitaminK",
+  "iron",
+  "calcium",
+  "sodium",
+  "potassium",
+  "caffeine",
+];
+const CATALOG_BY_KEY = new Map(NUTRIENT_CATALOG.map((n) => [n.key, n]));
+
+function parseNutrientDraft(draft: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, raw] of Object.entries(draft)) {
+    const n = Number(raw.trim().replace(",", "."));
+    if (raw.trim() !== "" && Number.isFinite(n) && n > 0) {
+      out[k] = n;
+    }
+  }
+  return out;
 }
 
 export default function SettingsPage() {
@@ -69,9 +102,16 @@ export default function SettingsPage() {
 
   // Add custom supplement/nutrient
   const [customName, setCustomName] = useState("");
-  const [customUnit, setCustomUnit] = useState("g");
-  const [customRdi, setCustomRdi] = useState("5");
+  const [customUnit, setCustomUnit] = useState("capsule");
+  const [customRdi, setCustomRdi] = useState("1");
   const [customUl, setCustomUl] = useState("");
+  const [customNutrients, setCustomNutrients] = useState<Record<string, string>>({});
+  const [customNutrientQuery, setCustomNutrientQuery] = useState("");
+
+  // Edit existing custom supplement nutrients inline
+  const [editingNutrientsId, setEditingNutrientsId] = useState<string | null>(null);
+  const [editNutrientsDraft, setEditNutrientsDraft] = useState<Record<string, string>>({});
+  const [editNutrientQuery, setEditNutrientQuery] = useState("");
 
   const load = useCallback(async () => {
     const [sRes, nRes] = await Promise.all([
@@ -205,20 +245,164 @@ export default function SettingsPage() {
   async function addCustomNutrient(e: React.FormEvent) {
     e.preventDefault();
     if (!customName.trim()) return;
+    const nutrientsMap = parseNutrientDraft(customNutrients);
     await fetch("/api/nutrients", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: customName.trim(),
-        unit: customUnit.trim() || "g",
+        unit: customUnit.trim() || "capsule",
         rdi: Number(customRdi) || 0,
         upperLimit: customUl ? Number(customUl) : null,
+        nutrients: nutrientsMap,
       }),
     });
     setCustomName("");
     setCustomUl("");
+    setCustomNutrients({});
+    setCustomNutrientQuery("");
     flash("Added custom supplement.");
     load();
+  }
+
+  async function saveSupplementNutrients(target: NutrientTarget) {
+    const nutrientsMap = parseNutrientDraft(editNutrientsDraft);
+    const res = await fetch("/api/nutrients", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: target.id, nutrients: nutrientsMap }),
+    });
+    if (res.ok) {
+      setNutrients((prev) =>
+        prev.map((item) =>
+          item.id === target.id ? { ...item, nutrients: nutrientsMap } : item
+        )
+      );
+      setEditingNutrientsId(null);
+      setEditNutrientQuery("");
+      flash(`Updated nutrients for ${target.name}.`);
+    }
+  }
+
+  function renderNutrientPicker(
+    draft: Record<string, string>,
+    setDraft: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+    query: string,
+    setQuery: React.Dispatch<React.SetStateAction<string>>,
+    unitLabel: string
+  ) {
+    const selectedKeys = Object.keys(draft);
+    const qNorm = normalizeSearchText(query);
+    const matches = qNorm
+      ? SUPPLEMENT_CANDIDATES.filter((c) => {
+          if (selectedKeys.includes(c.key)) return false;
+          return normalizeSearchText(`${c.name} ${c.key} ${c.category}`).includes(qNorm);
+        }).slice(0, 8)
+      : [];
+    const quickPicks = QUICK_PICK_KEYS.map((k) => CATALOG_BY_KEY.get(k)).filter(
+      (c): c is (typeof SUPPLEMENT_CANDIDATES)[number] =>
+        Boolean(c) && !selectedKeys.includes(c!.key)
+    );
+
+    return (
+      <div className="space-y-2">
+        {selectedKeys.length > 0 && (
+          <div className="space-y-1.5">
+            {selectedKeys.map((key) => {
+              const def = CATALOG_BY_KEY.get(key);
+              return (
+                <div
+                  key={key}
+                  className="surface-pill rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <span className="font-semibold truncate flex-1 min-w-0">
+                    {def?.name || key}
+                  </span>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={draft[key] ?? ""}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, [key]: e.target.value }))
+                    }
+                    placeholder="0"
+                    aria-label={`${def?.name || key} per 1 ${unitLabel}`}
+                    className="w-20 min-h-[36px] rounded-lg px-2 text-center tabular-nums text-xs"
+                  />
+                  <span className="text-[11px] shrink-0 w-9" style={{ color: "var(--muted)" }}>
+                    {def?.unit || ""}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${def?.name || key}`}
+                    onClick={() =>
+                      setDraft((prev) => {
+                        const next = { ...prev };
+                        delete next[key];
+                        return next;
+                      })
+                    }
+                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Add micronutrient (e.g. Vitamin D, Magnesium, Zinc, Omega-3)..."
+          className="w-full min-h-[38px] rounded-xl px-3 text-xs"
+        />
+
+        {qNorm ? (
+          matches.length === 0 ? (
+            <div className="text-[11px] px-1" style={{ color: "var(--muted)" }}>
+              No matching micronutrients.
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {matches.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => {
+                    setDraft((prev) => ({ ...prev, [c.key]: "" }));
+                    setQuery("");
+                  }}
+                  className="surface-pill rounded-lg px-2.5 py-1.5 text-[11px] font-semibold flex items-center gap-1"
+                >
+                  <Plus size={12} /> {c.name} ({c.unit})
+                </button>
+              ))}
+            </div>
+          )
+        ) : (
+          quickPicks.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {quickPicks.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setDraft((prev) => ({ ...prev, [c.key]: "" }))}
+                  className="surface-pill rounded-lg px-2 py-1 text-[10px] font-semibold flex items-center gap-1"
+                  style={{ color: "var(--muted)" }}
+                >
+                  <Plus size={11} /> {c.name}
+                </button>
+              ))}
+            </div>
+          )
+        )}
+      </div>
+    );
   }
 
   async function regenerateToken() {
@@ -549,7 +733,7 @@ export default function SettingsPage() {
               type="text"
               value={customUnit}
               onChange={(e) => setCustomUnit(e.target.value)}
-              placeholder="g, mg, µg"
+              placeholder="capsule, tablet, g, ml"
               className="w-full min-h-[42px] rounded-xl px-3 py-2 text-sm"
             />
           </label>
@@ -560,7 +744,7 @@ export default function SettingsPage() {
               step="0.1"
               value={customRdi}
               onChange={(e) => setCustomRdi(e.target.value)}
-              placeholder="e.g., 5"
+              placeholder="e.g., 1"
               className="w-full min-h-[42px] rounded-xl px-3 py-2 tabular-nums text-sm"
             />
           </label>
@@ -576,12 +760,29 @@ export default function SettingsPage() {
             />
           </label>
         </div>
+
+        <div className="pt-2 border-t space-y-1.5" style={{ borderColor: "var(--border)" }}>
+          <div className="text-xs font-semibold">
+            Nutrients contributed per 1 {customUnit.trim() || "unit"} (optional)
+          </div>
+          <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+            Example: Vitamin D3 capsule → add Vitamin D = 50 µg so logging it updates your daily Vitamin D total.
+          </p>
+          {renderNutrientPicker(
+            customNutrients,
+            setCustomNutrients,
+            customNutrientQuery,
+            setCustomNutrientQuery,
+            customUnit.trim() || "unit"
+          )}
+        </div>
+
         <button
           type="submit"
           className="w-full min-h-[44px] rounded-xl text-xs font-bold"
           style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
         >
-          Add Nutrient Target
+          Add Supplement
         </button>
       </form>
 
@@ -604,58 +805,142 @@ export default function SettingsPage() {
         </div>
 
         <div className="space-y-1.5">
-          {nutrients.map((n) => (
-            <div
-              key={`${n.id}-${n.rdi}-${n.upperLimit ?? ""}`}
-              className="surface-pill rounded-xl px-2.5 py-2 grid grid-cols-12 gap-2 items-center text-xs"
-            >
-              <div className="col-span-6 min-w-0 flex items-center gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold truncate">{n.name}</div>
-                  <div className="text-[10px]" style={{ color: "var(--muted)" }}>
-                    {n.unit} • {n.category}
+          {nutrients.map((n) => {
+            const contribEntries = Object.entries(n.nutrients || {}).filter(([, v]) => v > 0);
+            const isEditing = editingNutrientsId === n.id;
+            return (
+              <div
+                key={`${n.id}-${n.rdi}-${n.upperLimit ?? ""}`}
+                className="surface-pill rounded-xl px-2.5 py-2 space-y-2 text-xs"
+              >
+                <div className="grid grid-cols-12 gap-2 items-center">
+                  <div className="col-span-6 min-w-0 flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold truncate">{n.name}</div>
+                      <div className="text-[10px]" style={{ color: "var(--muted)" }}>
+                        {n.unit} • {n.category}
+                      </div>
+                    </div>
+                    {n.category === "custom" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isEditing) {
+                            setEditingNutrientsId(null);
+                            setEditNutrientQuery("");
+                          } else {
+                            const draft: Record<string, string> = {};
+                            for (const [k, v] of contribEntries) draft[k] = String(v);
+                            setEditNutrientsDraft(draft);
+                            setEditNutrientQuery("");
+                            setEditingNutrientsId(n.id);
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg text-[10px] font-semibold shrink-0 border"
+                        style={{
+                          borderColor: isEditing ? "var(--primary)" : "var(--border)",
+                          color: isEditing ? "var(--primary)" : "var(--muted)",
+                        }}
+                      >
+                        Nutrients
+                      </button>
+                    )}
+                    {n.isCustom && (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${n.name}`}
+                        onClick={async () => {
+                          await fetch(`/api/nutrients?id=${n.id}`, { method: "DELETE" });
+                          load();
+                        }}
+                        className="p-1.5 shrink-0"
+                        style={{ color: "var(--muted)" }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
+                  <input
+                    type="number"
+                    step="0.1"
+                    defaultValue={n.rdi}
+                    aria-label={`${n.name} target`}
+                    onBlur={(e) => updateNutrientTarget(n, Number(e.target.value) || 0, n.upperLimit)}
+                    className="col-span-3 min-h-[40px] rounded-lg px-1.5 text-center tabular-nums text-xs"
+                  />
+                  <input
+                    type="number"
+                    step="0.1"
+                    defaultValue={n.upperLimit ?? ""}
+                    placeholder="—"
+                    aria-label={`${n.name} upper limit`}
+                    onBlur={(e) =>
+                      updateNutrientTarget(
+                        n,
+                        n.rdi,
+                        e.target.value === "" ? null : Number(e.target.value)
+                      )
+                    }
+                    className="col-span-3 min-h-[40px] rounded-lg px-1.5 text-center tabular-nums text-xs"
+                  />
                 </div>
-                {n.isCustom && (
-                  <button
-                    type="button"
-                    aria-label={`Delete ${n.name}`}
-                    onClick={async () => {
-                      await fetch(`/api/nutrients?id=${n.id}`, { method: "DELETE" });
-                      load();
-                    }}
-                    className="p-1.5 shrink-0"
-                    style={{ color: "var(--muted)" }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+
+                {n.category === "custom" && !isEditing && contribEntries.length > 0 && (
+                  <div className="flex flex-wrap gap-1 text-[10px]" style={{ color: "var(--muted)" }}>
+                    <span>Per 1 {n.unit}:</span>
+                    {contribEntries.map(([k, v]) => {
+                      const def = CATALOG_BY_KEY.get(k);
+                      return (
+                        <span
+                          key={k}
+                          className="px-1.5 py-0.5 rounded-md tabular-nums font-semibold"
+                          style={{ backgroundColor: "var(--card)", color: "var(--text)" }}
+                        >
+                          {def?.name || k} +{v} {def?.unit || ""}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {isEditing && (
+                  <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border)" }}>
+                    <div className="text-[11px] font-semibold" style={{ color: "var(--muted)" }}>
+                      Nutrients added per 1 {n.unit}
+                    </div>
+                    {renderNutrientPicker(
+                      editNutrientsDraft,
+                      setEditNutrientsDraft,
+                      editNutrientQuery,
+                      setEditNutrientQuery,
+                      n.unit
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingNutrientsId(null);
+                          setEditNutrientQuery("");
+                        }}
+                        className="min-h-[36px] rounded-xl text-[11px] font-semibold border"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveSupplementNutrients(n)}
+                        className="min-h-[36px] rounded-xl text-[11px] font-bold"
+                        style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                      >
+                        Save Nutrients
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
-              <input
-                type="number"
-                step="0.1"
-                defaultValue={n.rdi}
-                aria-label={`${n.name} target`}
-                onBlur={(e) => updateNutrientTarget(n, Number(e.target.value) || 0, n.upperLimit)}
-                className="col-span-3 min-h-[40px] rounded-lg px-1.5 text-center tabular-nums text-xs"
-              />
-              <input
-                type="number"
-                step="0.1"
-                defaultValue={n.upperLimit ?? ""}
-                placeholder="—"
-                aria-label={`${n.name} upper limit`}
-                onBlur={(e) =>
-                  updateNutrientTarget(
-                    n,
-                    n.rdi,
-                    e.target.value === "" ? null : Number(e.target.value)
-                  )
-                }
-                className="col-span-3 min-h-[40px] rounded-lg px-1.5 text-center tabular-nums text-xs"
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

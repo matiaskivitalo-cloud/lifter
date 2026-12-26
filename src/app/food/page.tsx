@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDown,
@@ -28,6 +29,7 @@ import {
   type NutrientCategory,
   type NutrientRatioResult,
   UL_CONTEXT_NOTES,
+  defaultSupplementLogStep,
   formatDisplayDate,
   normalizeSearchText,
   roundNutrient,
@@ -62,6 +64,16 @@ interface NutrientStatusItem {
   pct: number;
   status: "ul_exceeded" | "met" | "approaching" | "low";
   ulExcess?: number;
+  isCustom?: boolean;
+  nutrients?: Record<string, number>;
+}
+
+interface QuickLogRow {
+  id: string;
+  nutrientKey: string;
+  label: string;
+  amount: number;
+  unit: string;
 }
 
 interface SearchFood {
@@ -85,6 +97,7 @@ function FoodPageInner() {
   const [mealGroups, setMealGroups] = useState<MealGroup[]>([]);
   const [nutrientStatuses, setNutrientStatuses] = useState<NutrientStatusItem[]>([]);
   const [ratios, setRatios] = useState<NutrientRatioResult[]>([]);
+  const [quickLogs, setQuickLogs] = useState<QuickLogRow[]>([]);
   const [hydration, setHydration] = useState({ loggedWaterMl: 0, foodWaterMl: 0, totalWaterMl: 0 });
   const [savedMeals, setSavedMeals] = useState<Array<{ id: string; name: string; totals: Record<string, number> }>>([]);
   const [newGroupName, setNewGroupName] = useState("");
@@ -156,6 +169,7 @@ function FoodPageInner() {
       setMealGroups(d.mealGroups || []);
       setNutrientStatuses(d.nutrientStatuses || []);
       setRatios(d.ratios || []);
+      setQuickLogs(d.quickLogs || []);
       if (d.hydration) setHydration(d.hydration);
       if (!activeGroupId && d.mealGroups?.[0]?.id) {
         setActiveGroupId(d.mealGroups[0].id);
@@ -802,9 +816,21 @@ function FoodPageInner() {
           {categoriesOrder.map((cat) => {
             const items = nutrientStatuses.filter((n) => n.category === cat);
             if (items.length === 0) return null;
+            const catalogByKey = new Map(NUTRIENT_CATALOG.map((c) => [c.key, c]));
             return (
               <section key={cat} className="bento-card p-4 space-y-3">
-                <h2 className="text-sm font-bold">{CATEGORY_LABELS[cat]}</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold">{CATEGORY_LABELS[cat]}</h2>
+                  {cat === "custom" && (
+                    <Link
+                      href="/settings"
+                      className="text-[11px] font-semibold"
+                      style={{ color: "var(--muted)" }}
+                    >
+                      Manage in Settings
+                    </Link>
+                  )}
+                </div>
                 <div className="space-y-3">
                   {items.map((n) => {
                     const color = statusColor(n.status);
@@ -817,6 +843,15 @@ function FoodPageInner() {
                         ? 100
                         : 0;
                     const note = UL_CONTEXT_NOTES[n.key];
+                    const step = cat === "custom" ? defaultSupplementLogStep(n.unit, n.rdi) : 0;
+                    const latestQuickForKey =
+                      cat === "custom"
+                        ? quickLogs.find((q) => q.nutrientKey === n.key)
+                        : undefined;
+                    const contribEntries =
+                      cat === "custom"
+                        ? Object.entries(n.nutrients || {}).filter(([, v]) => v > 0)
+                        : [];
 
                     return (
                       <div
@@ -831,7 +866,7 @@ function FoodPageInner() {
                             : undefined
                         }
                       >
-                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                        <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="font-medium truncate">
                             {n.name}
                             {n.status === "ul_exceeded" && (
@@ -846,15 +881,77 @@ function FoodPageInner() {
                               </span>
                             )}
                           </span>
-                          <span className="tabular-nums text-[11px] shrink-0">
-                            <strong>{Math.round(n.amount * 10) / 10}</strong>
-                            {n.rdi > 0 ? ` / ${n.rdi}` : ""} {n.unit}{" "}
-                            {n.rdi > 0 && (
-                              <span style={{ color }} className="font-bold">
-                                ({n.pct}%)
-                              </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="tabular-nums text-[11px]">
+                              <strong>{Math.round(n.amount * 10) / 10}</strong>
+                              {n.rdi > 0 ? ` / ${n.rdi}` : ""} {n.unit}{" "}
+                              {n.rdi > 0 && (
+                                <span style={{ color }} className="font-bold">
+                                  ({n.pct}%)
+                                </span>
+                              )}
+                            </span>
+                            {cat === "custom" && (
+                              <div className="flex items-center gap-1">
+                                {latestQuickForKey && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove last ${n.name} log`}
+                                    onClick={async () => {
+                                      await fetch(`/api/quick-logs?id=${latestQuickForKey.id}`, {
+                                        method: "DELETE",
+                                      });
+                                      flash(`Removed ${latestQuickForKey.amount} ${latestQuickForKey.unit} ${n.name}`);
+                                      loadData(date);
+                                    }}
+                                    className="w-7 h-7 rounded-lg surface-pill text-xs font-bold flex items-center justify-center"
+                                    style={{ color: "var(--muted)" }}
+                                  >
+                                    −
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Log ${step} ${n.unit} ${n.name}`}
+                                  onClick={async () => {
+                                    const res = await fetch("/api/quick-logs", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({
+                                        date,
+                                        nutrientKey: n.key,
+                                        label: n.name,
+                                        amount: step,
+                                        unit: n.unit,
+                                      }),
+                                    });
+                                    const json = res.ok ? await res.json() : null;
+                                    const createdId: string | undefined = json?.log?.id;
+                                    flash(
+                                      `Added +${step} ${n.unit} ${n.name}`,
+                                      createdId
+                                        ? async () => {
+                                            await fetch(`/api/quick-logs?id=${createdId}`, {
+                                              method: "DELETE",
+                                            });
+                                            setToast({ message: "" });
+                                            loadData(date);
+                                          }
+                                        : undefined
+                                    );
+                                    loadData(date);
+                                  }}
+                                  className="px-2 h-7 rounded-lg text-[10px] font-bold"
+                                  style={{
+                                    backgroundColor: "var(--primary)",
+                                    color: "var(--on-primary)",
+                                  }}
+                                >
+                                  +{step}
+                                </button>
+                              </div>
                             )}
-                          </span>
+                          </div>
                         </div>
 
                         <div
@@ -866,6 +963,18 @@ function FoodPageInner() {
                             style={{ width: `${barPct}%`, backgroundColor: color }}
                           />
                         </div>
+
+                        {contribEntries.length > 0 && (
+                          <div className="text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
+                            Adds per 1 {n.unit}:{" "}
+                            {contribEntries
+                              .map(([k, v]) => {
+                                const def = catalogByKey.get(k);
+                                return `${def?.name || k} +${v} ${def?.unit || ""}`;
+                              })
+                              .join(" • ")}
+                          </div>
+                        )}
 
                         {n.key === "water" && (hydration.loggedWaterMl > 0 || hydration.foodWaterMl > 0) && (
                           <div className="text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>

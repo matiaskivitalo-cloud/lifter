@@ -18,8 +18,17 @@ export async function GET(req: NextRequest) {
     const today = todayIsoDate();
     const startDate = shiftIsoDate(today, -rangeDays);
 
-    const [profile, goalHistory, weightLogs, foodEntries, healthMetrics, exercises, completedSessions] =
-      await Promise.all([
+    const [
+      profile,
+      goalHistory,
+      weightLogs,
+      foodEntries,
+      quickLogs,
+      customTargets,
+      healthMetrics,
+      exercises,
+      completedSessions,
+    ] = await Promise.all([
         prisma.userProfile.findUnique({
           where: { id: "default" },
           select: {
@@ -41,6 +50,14 @@ export async function GET(req: NextRequest) {
         prisma.foodLogEntry.findMany({
           where: { date: { gte: startDate } },
           select: { date: true, nutrientsJson: true },
+        }),
+        prisma.quickLogEntry.findMany({
+          where: { date: { gte: startDate } },
+          select: { date: true, nutrientKey: true, amount: true },
+        }),
+        prisma.nutrientTarget.findMany({
+          where: { category: "custom" },
+          select: { key: true, nutrientsJson: true },
         }),
         prisma.healthMetricLog.findMany({
           where: { date: { gte: startDate } },
@@ -85,6 +102,27 @@ export async function GET(req: NextRequest) {
       curr.carbs += n.carbs ?? 0;
       curr.fat += n.fat ?? 0;
       byDate.set(e.date, curr);
+    }
+
+    // Fold macro contributions from custom supplements logged via QuickLogEntry
+    const customContribByKey = new Map<string, Record<string, number>>();
+    for (const t of customTargets) {
+      customContribByKey.set(t.key, parseNutrientsJson(t.nutrientsJson));
+    }
+    for (const q of quickLogs) {
+      const contrib = customContribByKey.get(q.nutrientKey);
+      if (!contrib) continue;
+      const cal = (contrib.calories ?? 0) * q.amount;
+      const pro = (contrib.protein ?? 0) * q.amount;
+      const carb = (contrib.carbs ?? 0) * q.amount;
+      const fat = (contrib.fat ?? 0) * q.amount;
+      if (cal <= 0 && pro <= 0 && carb <= 0 && fat <= 0) continue;
+      const curr = byDate.get(q.date) ?? { calories: 0, protein: 0, carbs: 0, fat: 0 };
+      curr.calories += cal;
+      curr.protein += pro;
+      curr.carbs += carb;
+      curr.fat += fat;
+      byDate.set(q.date, curr);
     }
 
     const fallbackGoal = {

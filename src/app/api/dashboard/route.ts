@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
+  applyQuickLogTotals,
   computeNutrientRatios,
   getNutrientStatus,
   parseNutrientsJson,
@@ -97,18 +98,20 @@ export async function GET(req: NextRequest) {
     const entryMaps = mealGroups.flatMap((g) =>
       g.entries.map((e) => parseNutrientsJson(e.nutrientsJson))
     );
-    const totals = sumNutrients(entryMaps);
-    const foodWaterMl = Math.round(totals.water ?? 0);
-    let loggedWaterMl = 0;
+    const foodTotals = sumNutrients(entryMaps);
+    const foodWaterMl = Math.round(foodTotals.water ?? 0);
 
-    // Fold quick logs (water, caffeine, creatine, custom supplements) into totals
-    for (const q of quickLogs) {
-      totals[q.nutrientKey] = roundNutrient((totals[q.nutrientKey] ?? 0) + q.amount);
-      if (q.nutrientKey === "water") {
-        loggedWaterMl += q.amount;
-      }
+    const targetNutrientsByKey: Record<string, Record<string, number>> = {};
+    for (const t of targets) {
+      targetNutrientsByKey[t.key] = parseNutrientsJson(t.nutrientsJson);
     }
-    loggedWaterMl = Math.round(loggedWaterMl);
+
+    // Fold quick logs (water, caffeine, creatine, custom supplements + their micronutrient payloads) into totals
+    const { totals, loggedWaterMl } = applyQuickLogTotals(
+      foodTotals,
+      quickLogs,
+      targetNutrientsByKey
+    );
 
     const fallbackGoal = {
       effectiveDate: "1970-01-01",
@@ -151,6 +154,7 @@ export async function GET(req: NextRequest) {
           : 0;
       return {
         ...t,
+        nutrients: targetNutrientsByKey[t.key] || {},
         rdi: effectiveRdi,
         amount,
         pct,
