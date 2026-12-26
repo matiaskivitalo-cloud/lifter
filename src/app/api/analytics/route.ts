@@ -21,7 +21,13 @@ export async function GET(req: NextRequest) {
       await Promise.all([
         prisma.userProfile.findUnique({
           where: { id: "default" },
-          select: { calorieGoal: true, proteinGoal: true, carbsGoal: true, fatGoal: true },
+          select: {
+            calorieGoal: true,
+            proteinGoal: true,
+            carbsGoal: true,
+            fatGoal: true,
+            stepGoal: true,
+          },
         }),
         prisma.bodyWeightLog.findMany({
           where: { date: { gte: startDate } },
@@ -161,6 +167,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       rangeDays,
       calorieGoal: profile?.calorieGoal ?? 2600,
+      stepGoal: profile?.stepGoal ?? 10000,
       macroGoals: {
         protein: profile?.proteinGoal ?? 170,
         carbs: profile?.carbsGoal ?? 290,

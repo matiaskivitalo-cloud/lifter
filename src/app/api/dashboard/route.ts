@@ -52,7 +52,8 @@ export async function GET(req: NextRequest) {
         orderBy: { createdAt: "desc" },
       }),
       prisma.bodyWeightLog.findMany({
-        orderBy: { date: "asc" },
+        where: { date: { lte: date } },
+        orderBy: { date: "desc" },
         take: 30,
       }),
       prisma.healthMetricLog.findUnique({ where: { date } }),
@@ -159,9 +160,9 @@ export async function GET(req: NextRequest) {
 
     const ratios = computeNutrientRatios(totals);
 
-    // Weight trend (last 14 points with 7-day moving average)
+    // Weight trend (last 30 points up to selected date, ascending, with 7-day moving average)
     const weightSeries = calculateMovingAverage(
-      weightLogs.map((w) => ({ date: w.date, value: w.weightKg })),
+      [...weightLogs].reverse().map((w) => ({ date: w.date, value: w.weightKg })),
       7
     );
     const latestWeight = weightSeries.length > 0 ? weightSeries[weightSeries.length - 1] : null;

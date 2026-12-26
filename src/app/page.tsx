@@ -484,6 +484,9 @@ function TodayPageInner() {
                         ? ` (${Math.round(data.healthMetric.activeKcal)} active)`
                         : ""}
                       {data.healthMetric.restingHr ? ` • RHR ${data.healthMetric.restingHr}` : ""}
+                      {data.healthMetric.sleepMinutes
+                        ? ` • Sleep ${Math.floor(data.healthMetric.sleepMinutes / 60)}h ${data.healthMetric.sleepMinutes % 60}m`
+                        : ""}
                     </div>
                   ) : (
                     <div className="text-[11px]" style={{ color: "var(--muted)" }}>

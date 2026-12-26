@@ -3,17 +3,35 @@
 import { useCallback, useEffect, useState } from "react";
 import { Edit2, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { CalorieBarChart, DualWeightChart, LineTrendChart } from "@/components/Charts";
+import {
+  CalorieBarChart,
+  DualWeightChart,
+  LineTrendChart,
+  MetricBarChart,
+  StackedBurnChart,
+} from "@/components/Charts";
 import { ModernSelect } from "@/components/ModernSelect";
 import { Toast } from "@/components/Toast";
 import { formatDisplayDate } from "@/lib/nutrients";
 
+interface HealthMetricRow {
+  date: string;
+  steps: number | null;
+  activeKcal: number | null;
+  basalKcal: number | null;
+  totalKcal: number | null;
+  sleepMinutes: number | null;
+  restingHr: number | null;
+}
+
 interface AnalyticsData {
   rangeDays: number;
   calorieGoal: number;
+  stepGoal?: number;
   macroGoals: { protein: number; carbs: number; fat: number };
   weightSeries: Array<{ date: string; value: number; avg: number }>;
   calorieSeries: Array<{ date: string; calories: number; protein: number; carbs: number; fat: number }>;
+  healthMetrics?: HealthMetricRow[];
   adaptiveTdee: {
     tdee: number | null;
     avgIntake: number | null;
@@ -31,6 +49,13 @@ interface AnalyticsData {
     heaviestKg: number;
     totalVolumeKg: number;
   }>;
+}
+
+function formatSleepHours(hours: number): string {
+  const totalMin = Math.round(hours * 60);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return `${h}h ${m}m`;
 }
 
 interface WeightRow {
@@ -110,12 +135,62 @@ export default function StatsPage() {
     value: p[metric],
   }));
 
+  const strengthDelta =
+    strengthPoints.length >= 2
+      ? Math.round((strengthPoints[strengthPoints.length - 1].value - strengthPoints[0].value) * 10) / 10
+      : null;
+
+  const weightDelta =
+    data?.weightSeries && data.weightSeries.length >= 2
+      ? Math.round(
+          (data.weightSeries[data.weightSeries.length - 1].avg - data.weightSeries[0].avg) * 10
+        ) / 10
+      : null;
+
   const avgCalories =
     data && data.calorieSeries.length > 0
       ? Math.round(
           data.calorieSeries.reduce((s, d) => s + d.calories, 0) / data.calorieSeries.length
         )
       : 0;
+
+  const healthRows = data?.healthMetrics || [];
+  const stepGoal = data?.stepGoal ?? 10000;
+  const stepsSeries = healthRows
+    .filter((h) => h.steps !== null && h.steps > 0)
+    .map((h) => ({ date: h.date, value: h.steps as number }));
+  const avgSteps =
+    stepsSeries.length > 0
+      ? Math.round(stepsSeries.reduce((s, d) => s + d.value, 0) / stepsSeries.length)
+      : null;
+
+  const burnSeries = healthRows
+    .filter((h) => (h.totalKcal ?? 0) > 0 || (h.activeKcal ?? 0) > 0 || (h.basalKcal ?? 0) > 0)
+    .map((h) => {
+      const activeKcal = h.activeKcal ?? 0;
+      const basalKcal = h.basalKcal ?? Math.max(0, (h.totalKcal ?? 0) - activeKcal);
+      const totalKcal = h.totalKcal ?? activeKcal + basalKcal;
+      return { date: h.date, basalKcal, activeKcal, totalKcal };
+    });
+
+  const sleepSeries = healthRows
+    .filter((h) => h.sleepMinutes !== null && h.sleepMinutes > 0)
+    .map((h) => ({
+      label: h.date,
+      value: Math.round(((h.sleepMinutes as number) / 60) * 100) / 100,
+    }));
+  const avgSleepHours =
+    sleepSeries.length > 0
+      ? sleepSeries.reduce((s, d) => s + d.value, 0) / sleepSeries.length
+      : null;
+
+  const rhrSeries = healthRows
+    .filter((h) => h.restingHr !== null && h.restingHr > 0)
+    .map((h) => ({ label: h.date, value: h.restingHr as number }));
+  const avgRhr =
+    rhrSeries.length > 0
+      ? Math.round(rhrSeries.reduce((s, d) => s + d.value, 0) / rhrSeries.length)
+      : null;
 
   const loggedIdSet = new Set(data?.loggedExerciseIds || []);
   const exerciseOptions = (data?.exercises || [])
@@ -203,11 +278,22 @@ export default function StatsPage() {
         </div>
 
         <LineTrendChart data={strengthPoints} unit=" kg" />
+        {strengthDelta !== null && (
+          <div className="flex items-center justify-between text-[11px] pt-0.5" style={{ color: "var(--muted)" }}>
+            <span>{strengthPoints.length} logged sessions in range</span>
+            <span
+              className="tabular-nums font-bold"
+              style={{ color: strengthDelta >= 0 ? "var(--status-ok)" : "var(--status-low)" }}
+            >
+              {strengthDelta >= 0 ? `+${strengthDelta}` : strengthDelta} kg
+            </span>
+          </div>
+        )}
       </section>
 
       {/* Weight & 7-Day Moving Average */}
       <section className="bento-card p-4 space-y-2.5">
-        <div className="flex items-baseline justify-between">
+        <div className="flex items-baseline justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold">Body Weight &amp; 7d Moving Avg</h2>
             <p className="text-[11px]" style={{ color: "var(--muted)" }}>
@@ -215,9 +301,16 @@ export default function StatsPage() {
             </p>
           </div>
           {data?.weightSeries && data.weightSeries.length > 0 && (
-            <span className="text-base tabular-nums font-bold">
-              {data.weightSeries[data.weightSeries.length - 1].avg.toFixed(1)} kg
-            </span>
+            <div className="text-right shrink-0">
+              <div className="text-base tabular-nums font-bold">
+                {data.weightSeries[data.weightSeries.length - 1].avg.toFixed(1)} kg
+              </div>
+              {weightDelta !== null && (
+                <div className="text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
+                  {weightDelta > 0 ? `+${weightDelta}` : weightDelta} kg trend
+                </div>
+              )}
+            </div>
           )}
         </div>
         <DualWeightChart data={data?.weightSeries || []} />
@@ -305,16 +398,26 @@ export default function StatsPage() {
 
       {/* Calories & Macros Over Time */}
       <section className="bento-card p-4 space-y-2.5">
-        <div className="flex items-baseline justify-between">
+        <div className="flex items-baseline justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold">Calories vs. Goal</h2>
-            <p className="text-[11px]" style={{ color: "var(--muted)" }}>
-              Avg {avgCalories} kcal / day
+            <p className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
+              Avg {avgCalories.toLocaleString()} kcal / day
             </p>
           </div>
-          <span className="text-xs tabular-nums" style={{ color: "var(--muted)" }}>
-            Goal {Math.round(data?.calorieGoal ?? 2600)}
-          </span>
+          <div className="flex items-center gap-2.5 text-[10px] shrink-0" style={{ color: "var(--muted)" }}>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: "var(--primary)" }} />
+              Under
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: "var(--status-low)" }} />
+              Over
+            </span>
+            <span className="tabular-nums font-semibold" style={{ color: "var(--status-ok)" }}>
+              — {Math.round(data?.calorieGoal ?? 2600)}
+            </span>
+          </div>
         </div>
         <CalorieBarChart
           data={data?.calorieSeries || []}
@@ -326,9 +429,9 @@ export default function StatsPage() {
       <section className="bento-card p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-bold">Adaptive TDEE &amp; Energy Balance</h2>
+            <h2 className="text-sm font-bold">Adaptive TDEE &amp; Watch Burn</h2>
             <p className="text-[11px]" style={{ color: "var(--muted)" }}>
-              True daily burn estimated from intake &amp; weight trend
+              True burn from intake &amp; weight vs. Apple Health / Garmin
             </p>
           </div>
           {data?.adaptiveTdee.tdee !== null && (data?.adaptiveTdee.daysAnalyzed ?? 0) < 14 && (
@@ -346,7 +449,7 @@ export default function StatsPage() {
               Adaptive TDEE
             </div>
             <div className="text-xl tabular-nums font-bold">
-              {data?.adaptiveTdee.tdee ? `${data.adaptiveTdee.tdee}` : "—"}
+              {data?.adaptiveTdee.tdee ? `${data.adaptiveTdee.tdee.toLocaleString()}` : "—"}
               <span className="text-xs font-normal ml-1" style={{ color: "var(--muted)" }}>
                 kcal
               </span>
@@ -357,7 +460,7 @@ export default function StatsPage() {
               Watch Avg Burn
             </div>
             <div className="text-xl tabular-nums font-bold">
-              {data?.avgWatchBurn ? `${data.avgWatchBurn}` : "—"}
+              {data?.avgWatchBurn ? `${data.avgWatchBurn.toLocaleString()}` : "—"}
               <span className="text-xs font-normal ml-1" style={{ color: "var(--muted)" }}>
                 kcal
               </span>
@@ -367,7 +470,98 @@ export default function StatsPage() {
         <p className="text-xs" style={{ color: "var(--muted)" }}>
           {data?.adaptiveTdee.hint}
         </p>
+        {burnSeries.length > 0 && (
+          <div className="pt-2 border-t space-y-1.5" style={{ borderColor: "var(--border)" }}>
+            <div className="text-[11px] font-semibold" style={{ color: "var(--muted)" }}>
+              Daily Watch Burn (Active + Basal)
+            </div>
+            <StackedBurnChart data={burnSeries} />
+          </div>
+        )}
       </section>
+
+      {/* Garmin / Apple Health Activity Graphs */}
+      {stepsSeries.length > 0 && (
+        <section className="bento-card p-4 space-y-2.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold">Daily Steps</h2>
+              <p className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
+                Avg {avgSteps?.toLocaleString()} steps / day
+              </p>
+            </div>
+            <span className="text-[10px] font-semibold tabular-nums" style={{ color: "var(--status-ok)" }}>
+              — Goal {stepGoal.toLocaleString()}
+            </span>
+          </div>
+          <MetricBarChart
+            data={stepsSeries}
+            goal={stepGoal}
+            unit=" steps"
+          />
+        </section>
+      )}
+
+      {sleepSeries.length > 0 && (
+        <section className="bento-card p-4 space-y-2.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold">Sleep Duration</h2>
+              <p className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
+                Avg {avgSleepHours !== null ? formatSleepHours(avgSleepHours) : "—"} / night
+              </p>
+            </div>
+            <span className="text-[10px] font-semibold" style={{ color: "var(--status-ok)" }}>
+              8h target
+            </span>
+          </div>
+          <LineTrendChart
+            data={sleepSeries}
+            color="#A78BFA"
+            goal={8}
+            goalLabel="8h"
+            formatValue={formatSleepHours}
+          />
+        </section>
+      )}
+
+      {rhrSeries.length > 0 && (
+        <section className="bento-card p-4 space-y-2.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold">Resting Heart Rate</h2>
+              <p className="text-[11px] tabular-nums" style={{ color: "var(--muted)" }}>
+                Avg {avgRhr} bpm
+              </p>
+            </div>
+            <span className="text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
+              {Math.min(...rhrSeries.map((r) => r.value))}–{Math.max(...rhrSeries.map((r) => r.value))} bpm
+            </span>
+          </div>
+          <LineTrendChart
+            data={rhrSeries}
+            unit=" bpm"
+            color="#F43F5E"
+          />
+        </section>
+      )}
+
+      {stepsSeries.length === 0 && sleepSeries.length === 0 && rhrSeries.length === 0 && burnSeries.length === 0 && (
+        <section className="bento-card p-4 flex items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <h2 className="text-sm font-bold">Apple Health / Garmin Trends</h2>
+            <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+              Sync steps, sleep, resting HR &amp; watch burn to unlock activity graphs.
+            </p>
+          </div>
+          <a
+            href="/settings#health-sync"
+            className="px-3.5 min-h-[38px] rounded-xl surface-pill text-[11px] font-semibold shrink-0 flex items-center"
+          >
+            Setup
+          </a>
+        </section>
+      )}
 
       <Toast
         message={toast.message}
