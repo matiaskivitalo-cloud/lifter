@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   Camera,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -118,8 +119,10 @@ function FoodPageInner() {
   const [cfProtein, setCfProtein] = useState("");
   const [cfCarbs, setCfCarbs] = useState("");
   const [cfFat, setCfFat] = useState("");
-  const [cfFiber, setCfFiber] = useState("");
-  const [cfSodium, setCfSodium] = useState("");
+  const [cfBarcode, setCfBarcode] = useState("");
+  const [cfExtras, setCfExtras] = useState<Record<string, string>>({});
+  const [cfNutrientFilter, setCfNutrientFilter] = useState("");
+  const [cfOpenCats, setCfOpenCats] = useState<Record<string, boolean>>({ macro: true });
 
   // Create Saved Meal modal
   const [showNewSavedMeal, setShowNewSavedMeal] = useState(false);
@@ -404,8 +407,14 @@ function FoodPageInner() {
       carbs: Number(cfCarbs) || 0,
       fat: Number(cfFat) || 0,
     };
-    if (cfFiber) nutrientsPer100g.fiber = Number(cfFiber) || 0;
-    if (cfSodium) nutrientsPer100g.sodium = Number(cfSodium) || 0;
+    for (const [key, raw] of Object.entries(cfExtras)) {
+      const trimmed = raw.trim().replace(",", ".");
+      if (!trimmed) continue;
+      const n = Number(trimmed);
+      if (Number.isFinite(n) && n > 0) {
+        nutrientsPer100g[key] = n;
+      }
+    }
 
     const bilingualName = cfFinnishName.trim()
       ? `${cfName.trim()} / ${cfFinnishName.trim()}`
@@ -417,12 +426,17 @@ function FoodPageInner() {
       body: JSON.stringify({
         name: bilingualName,
         brand: cfBrand.trim() || undefined,
+        barcode: cfBarcode.trim() || undefined,
         source: "custom",
         servingSizeG: Number(cfServing) || 100,
         servingLabel: `${Number(cfServing) || 100}g`,
         nutrientsPer100g,
       }),
     });
+    if (!res.ok) {
+      flash("Failed to save custom food. Check values.");
+      return;
+    }
     const json = await res.json();
     if (json?.food) {
       setSelectedFood(json.food);
@@ -431,13 +445,20 @@ function FoodPageInner() {
       setCfName("");
       setCfFinnishName("");
       setCfBrand("");
+      setCfBarcode("");
+      setCfServing("100");
       setCfKcal("");
       setCfProtein("");
       setCfCarbs("");
       setCfFat("");
-      setCfFiber("");
-      setCfSodium("");
-      flash("Custom food saved — set grams to log.");
+      setCfExtras({});
+      setCfNutrientFilter("");
+      setCfOpenCats({ macro: true });
+      flash(
+        json.alreadyExisted
+          ? "Barcode already exists — opened existing food."
+          : "Custom food saved — set grams to log."
+      );
     }
   }
 
@@ -1334,131 +1355,351 @@ function FoodPageInner() {
             </div>
 
             {addFoodMode === "custom" ? (
-              <form onSubmit={saveCustomFood} className="space-y-3 text-xs">
-                <label className="block space-y-1">
-                  <span style={{ color: "var(--muted)" }}>Food / Product Name (English)</span>
-                  <input
-                    required
-                    value={cfName}
-                    onChange={(e) => setCfName(e.target.value)}
-                    placeholder="e.g., Protein Bar"
-                    className="w-full min-h-[40px] rounded-xl px-3 text-sm"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span style={{ color: "var(--muted)" }}>Finnish Name (optional)</span>
-                  <input
-                    value={cfFinnishName}
-                    onChange={(e) => setCfFinnishName(e.target.value)}
-                    placeholder="e.g., Proteiinipatukka"
-                    className="w-full min-h-[40px] rounded-xl px-3 text-sm"
-                  />
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span style={{ color: "var(--muted)" }}>Brand (optional)</span>
-                    <input
-                      value={cfBrand}
-                      onChange={(e) => setCfBrand(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 text-sm"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span style={{ color: "var(--muted)" }}>Default Serving (g)</span>
-                    <input
-                      type="number"
-                      value={cfServing}
-                      onChange={(e) => setCfServing(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
-                    />
-                  </label>
-                </div>
-                <div className="text-[11px] font-semibold pt-1" style={{ color: "var(--muted)" }}>
-                  Nutrients per 100g
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span style={{ color: "var(--muted)" }}>Calories (kcal)</span>
-                    <input
-                      required
-                      type="number"
-                      step="0.1"
-                      value={cfKcal}
-                      onChange={(e) => setCfKcal(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span style={{ color: "var(--muted)" }}>Protein (g)</span>
-                    <input
-                      required
-                      type="number"
-                      step="0.1"
-                      value={cfProtein}
-                      onChange={(e) => setCfProtein(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span style={{ color: "var(--muted)" }}>Carbs (g)</span>
-                    <input
-                      required
-                      type="number"
-                      step="0.1"
-                      value={cfCarbs}
-                      onChange={(e) => setCfCarbs(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span style={{ color: "var(--muted)" }}>Fat (g)</span>
-                    <input
-                      required
-                      type="number"
-                      step="0.1"
-                      value={cfFat}
-                      onChange={(e) => setCfFat(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span style={{ color: "var(--muted)" }}>Fiber (g, opt)</span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={cfFiber}
-                      onChange={(e) => setCfFiber(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span style={{ color: "var(--muted)" }}>Sodium (mg, opt)</span>
-                    <input
-                      type="number"
-                      step="1"
-                      value={cfSodium}
-                      onChange={(e) => setCfSodium(e.target.value)}
-                      className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
-                    />
-                  </label>
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setAddFoodMode("search")}
-                    className="min-h-[42px] rounded-xl surface-pill text-xs font-semibold"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="submit"
-                    className="min-h-[42px] rounded-xl text-xs font-bold"
-                    style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
-                  >
-                    Save Food
-                  </button>
-                </div>
-              </form>
+              (() => {
+                const coreKeys = new Set(["calories", "protein", "carbs", "fat"]);
+                const catOrder: NutrientCategory[] = [
+                  "macro",
+                  "fat",
+                  "vitamin",
+                  "mineral",
+                  "amino",
+                  "other",
+                  "custom",
+                ];
+                const seenKeys = new Set<string>();
+                const extraDefs: Array<{
+                  key: string;
+                  name: string;
+                  category: NutrientCategory;
+                  unit: string;
+                }> = [];
+
+                for (const def of NUTRIENT_CATALOG) {
+                  if (coreKeys.has(def.key)) continue;
+                  seenKeys.add(def.key);
+                  extraDefs.push({
+                    key: def.key,
+                    name: def.name,
+                    category: def.category,
+                    unit: def.unit,
+                  });
+                }
+                for (const ns of nutrientStatuses) {
+                  if (coreKeys.has(ns.key) || seenKeys.has(ns.key)) continue;
+                  seenKeys.add(ns.key);
+                  extraDefs.push({
+                    key: ns.key,
+                    name: ns.name,
+                    category: ns.category,
+                    unit: ns.unit,
+                  });
+                }
+
+                const filterNorm = normalizeSearchText(cfNutrientFilter);
+                const labelForCat = (cat: NutrientCategory) =>
+                  cat === "macro" ? "Fiber & Sugars" : CATEGORY_LABELS[cat];
+
+                const matchesFilter = (def: (typeof extraDefs)[number]) => {
+                  if (!filterNorm) return true;
+                  const hay = normalizeSearchText(
+                    `${def.name} ${def.key} ${labelForCat(def.category)}${
+                      def.key === "sodium" ? " salt suola" : ""
+                    }`
+                  );
+                  return hay.includes(filterNorm);
+                };
+
+                const filledExtrasCount = Object.values(cfExtras).filter((raw) => {
+                  const n = Number(raw.trim().replace(",", "."));
+                  return raw.trim() !== "" && Number.isFinite(n) && n > 0;
+                }).length;
+
+                const grouped = catOrder
+                  .map((cat) => {
+                    const items = extraDefs.filter((d) => d.category === cat && matchesFilter(d));
+                    const filledInCat = items.filter((d) => {
+                      const raw = cfExtras[d.key] || "";
+                      const n = Number(raw.trim().replace(",", "."));
+                      return raw.trim() !== "" && Number.isFinite(n) && n > 0;
+                    }).length;
+                    return { cat, label: labelForCat(cat), items, filledInCat };
+                  })
+                  .filter((g) => g.items.length > 0);
+
+                const allExpanded =
+                  grouped.length > 0 && grouped.every((g) => Boolean(cfOpenCats[g.cat]));
+
+                return (
+                  <form onSubmit={saveCustomFood} className="space-y-3 text-xs">
+                    <label className="block space-y-1">
+                      <span style={{ color: "var(--muted)" }}>Food / Product Name (English)</span>
+                      <input
+                        required
+                        value={cfName}
+                        onChange={(e) => setCfName(e.target.value)}
+                        placeholder="e.g., Protein Bar"
+                        className="w-full min-h-[40px] rounded-xl px-3 text-sm"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span style={{ color: "var(--muted)" }}>Finnish Name (optional)</span>
+                      <input
+                        value={cfFinnishName}
+                        onChange={(e) => setCfFinnishName(e.target.value)}
+                        placeholder="e.g., Proteiinipatukka"
+                        className="w-full min-h-[40px] rounded-xl px-3 text-sm"
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span style={{ color: "var(--muted)" }}>Brand (optional)</span>
+                        <input
+                          value={cfBrand}
+                          onChange={(e) => setCfBrand(e.target.value)}
+                          className="w-full min-h-[40px] rounded-xl px-3 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span style={{ color: "var(--muted)" }}>Default Serving (g)</span>
+                        <input
+                          type="number"
+                          value={cfServing}
+                          onChange={(e) => setCfServing(e.target.value)}
+                          className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
+                        />
+                      </label>
+                    </div>
+                    <label className="block space-y-1">
+                      <span style={{ color: "var(--muted)" }}>Barcode (EAN/UPC, optional)</span>
+                      <input
+                        value={cfBarcode}
+                        onChange={(e) => setCfBarcode(e.target.value)}
+                        placeholder="e.g., 6410405001234"
+                        className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
+                      />
+                    </label>
+
+                    <div className="text-[11px] font-semibold pt-1" style={{ color: "var(--muted)" }}>
+                      Core Macros per 100g
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span style={{ color: "var(--muted)" }}>Calories (kcal)</span>
+                        <input
+                          required
+                          type="number"
+                          step="0.1"
+                          value={cfKcal}
+                          onChange={(e) => setCfKcal(e.target.value)}
+                          className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span style={{ color: "var(--muted)" }}>Protein (g)</span>
+                        <input
+                          required
+                          type="number"
+                          step="0.1"
+                          value={cfProtein}
+                          onChange={(e) => setCfProtein(e.target.value)}
+                          className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span style={{ color: "var(--muted)" }}>Carbs (g)</span>
+                        <input
+                          required
+                          type="number"
+                          step="0.1"
+                          value={cfCarbs}
+                          onChange={(e) => setCfCarbs(e.target.value)}
+                          className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span style={{ color: "var(--muted)" }}>Fat (g)</span>
+                        <input
+                          required
+                          type="number"
+                          step="0.1"
+                          value={cfFat}
+                          onChange={(e) => setCfFat(e.target.value)}
+                          className="w-full min-h-[40px] rounded-xl px-3 tabular-nums text-sm"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t" style={{ borderColor: "var(--border)" }}>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold" style={{ color: "var(--muted)" }}>
+                            Micronutrients & Other Nutrients (per 100g)
+                          </span>
+                          {filledExtrasCount > 0 && (
+                            <span
+                              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums"
+                              style={{
+                                backgroundColor: "var(--surface-2)",
+                                color: "var(--primary)",
+                              }}
+                            >
+                              {filledExtrasCount} filled
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next: Record<string, boolean> = {};
+                              for (const cat of catOrder) next[cat] = !allExpanded;
+                              setCfOpenCats(next);
+                            }}
+                            className="text-[10px] font-semibold px-2 py-1 rounded-lg surface-pill"
+                          >
+                            {allExpanded ? "Collapse all" : "Expand all"}
+                          </button>
+                          {filledExtrasCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setCfExtras({})}
+                              className="text-[10px] font-semibold px-2 py-1 rounded-lg surface-pill"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={cfNutrientFilter}
+                        onChange={(e) => setCfNutrientFilter(e.target.value)}
+                        placeholder="Filter: Vitamin D, Iron, Omega-3, Salt, Leucine..."
+                        className="w-full min-h-[38px] rounded-xl px-3 text-xs"
+                      />
+
+                      {grouped.length === 0 ? (
+                        <div
+                          className="text-[11px] py-3 text-center rounded-xl"
+                          style={{ color: "var(--muted)", backgroundColor: "var(--surface-2)" }}
+                        >
+                          No matching nutrients.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {grouped.map(({ cat, label, items, filledInCat }) => {
+                            const isOpen = Boolean(filterNorm) || Boolean(cfOpenCats[cat]);
+                            return (
+                              <div
+                                key={cat}
+                                className="rounded-xl border overflow-hidden"
+                                style={{
+                                  borderColor: "var(--border)",
+                                  backgroundColor: "var(--surface-2)",
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCfOpenCats((prev) => ({ ...prev, [cat]: !prev[cat] }))
+                                  }
+                                  className="w-full flex items-center justify-between px-3 py-2 text-left"
+                                >
+                                  <span className="flex items-center gap-1.5 text-[11px] font-semibold">
+                                    {label}
+                                    {filledInCat > 0 && (
+                                      <span
+                                        className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums"
+                                        style={{
+                                          backgroundColor: "var(--surface)",
+                                          color: "var(--primary)",
+                                        }}
+                                      >
+                                        {filledInCat} filled
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span
+                                    className="flex items-center gap-1 text-[10px] tabular-nums"
+                                    style={{ color: "var(--muted)" }}
+                                  >
+                                    {items.length}
+                                    {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                                  </span>
+                                </button>
+
+                                {isOpen && (
+                                  <div className="grid grid-cols-2 gap-2 px-3 pb-3 pt-1">
+                                    {items.map((def) => {
+                                      const val = cfExtras[def.key] ?? "";
+                                      const parsed = Number(val.trim().replace(",", "."));
+                                      const isFilled =
+                                        val.trim() !== "" && Number.isFinite(parsed) && parsed > 0;
+                                      return (
+                                        <label key={def.key} className="space-y-1">
+                                          <span
+                                            className="block truncate text-[10px]"
+                                            style={{ color: isFilled ? "var(--text)" : "var(--muted)" }}
+                                            title={`${def.name} (${def.unit})`}
+                                          >
+                                            {def.name} ({def.unit})
+                                          </span>
+                                          <input
+                                            type="number"
+                                            step="any"
+                                            min="0"
+                                            value={val}
+                                            onChange={(e) =>
+                                              setCfExtras((prev) => ({
+                                                ...prev,
+                                                [def.key]: e.target.value,
+                                              }))
+                                            }
+                                            placeholder={
+                                              def.key === "sodium" ? "0 (1g salt ≈ 393mg)" : "0"
+                                            }
+                                            className="w-full min-h-[36px] rounded-lg px-2.5 tabular-nums text-xs border"
+                                            style={{
+                                              borderColor: isFilled
+                                                ? "var(--primary)"
+                                                : "var(--border)",
+                                            }}
+                                          />
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      className="sticky bottom-0 grid grid-cols-2 gap-2 pt-2 pb-1"
+                      style={{ backgroundColor: "var(--surface)" }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setAddFoodMode("search")}
+                        className="min-h-[42px] rounded-xl surface-pill text-xs font-semibold"
+                      >
+                        Back
+                      </button>
+                      <button
+                        type="submit"
+                        className="min-h-[42px] rounded-xl text-xs font-bold"
+                        style={{ backgroundColor: "var(--primary)", color: "var(--on-primary)" }}
+                      >
+                        Save Food
+                      </button>
+                    </div>
+                  </form>
+                );
+              })()
             ) : !selectedFood ? (
               <>
                 <div className="flex gap-2">
