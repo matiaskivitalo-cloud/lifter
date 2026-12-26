@@ -11,6 +11,7 @@ import {
 } from "@/lib/nutrients";
 import {
   calculateMovingAverage,
+  calculateTrackingStreak,
   calculateWeeklyMuscleVolume,
   resolveGoalForDate,
 } from "@/lib/analytics";
@@ -32,6 +33,10 @@ export async function GET(req: NextRequest) {
       activeSession,
       templates,
       recentCompletedSessions,
+      foodDates,
+      quickLogDates,
+      allWeightDates,
+      allCompletedWorkoutDates,
     ] = await Promise.all([
       prisma.userProfile.findUnique({
         where: { id: "default" },
@@ -93,7 +98,23 @@ export async function GET(req: NextRequest) {
           },
         },
       }),
+      prisma.foodLogEntry.findMany({ distinct: ["date"], select: { date: true } }),
+      prisma.quickLogEntry.findMany({ distinct: ["date"], select: { date: true } }),
+      prisma.bodyWeightLog.findMany({ select: { date: true } }),
+      prisma.workoutSession.findMany({
+        where: { status: "completed", completedAt: { not: null } },
+        select: { completedAt: true },
+      }),
     ]);
+
+    const trackedDateSet = new Set<string>();
+    for (const r of foodDates) trackedDateSet.add(r.date);
+    for (const r of quickLogDates) trackedDateSet.add(r.date);
+    for (const r of allWeightDates) trackedDateSet.add(r.date);
+    for (const r of allCompletedWorkoutDates) {
+      if (r.completedAt) trackedDateSet.add(r.completedAt.toISOString().slice(0, 10));
+    }
+    const streak = calculateTrackingStreak(trackedDateSet, todayIsoDate());
 
     const entryMaps = mealGroups.flatMap((g) =>
       g.entries.map((e) => parseNutrientsJson(e.nutrientsJson))
@@ -269,6 +290,7 @@ export async function GET(req: NextRequest) {
           }
         : null,
       weeklyMuscleVolume,
+      streak,
     });
   } catch (err) {
     console.error("Dashboard API error:", err);

@@ -17,6 +17,7 @@ import {
   calculateAdaptiveTDEE,
   calculateEstimated1RM,
   calculateMovingAverage,
+  calculateTrackingStreak,
   calculateWeeklyMuscleVolume,
   resolveGoalForDate,
 } from "../analytics";
@@ -259,6 +260,44 @@ describe("Workout & biometric analytics", () => {
     assert.equal(resolveGoalForDate("2026-12-26", history, fallback).calorieGoal, 3000);
     assert.equal(resolveGoalForDate("2027-01-05", history, fallback).calorieGoal, 3000);
     assert.equal(resolveGoalForDate("2026-12-26", [], fallback).calorieGoal, 3000);
+  });
+
+  it("calculates consecutive tracking streak with live grace through yesterday", () => {
+    // Consecutive through today
+    assert.deepEqual(
+      calculateTrackingStreak(
+        ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"],
+        "2026-12-26"
+      ),
+      { current: 5, best: 5, trackedToday: true }
+    );
+
+    // Not logged today yet, streak stays alive from yesterday
+    assert.deepEqual(
+      calculateTrackingStreak(
+        ["2026-12-23", "2026-12-24", "2026-12-25"],
+        "2026-12-26"
+      ),
+      { current: 3, best: 3, trackedToday: false }
+    );
+
+    // Gap before yesterday resets current, preserves historical best
+    assert.deepEqual(
+      calculateTrackingStreak(
+        ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-20"],
+        "2026-12-26"
+      ),
+      { current: 0, best: 4, trackedToday: false }
+    );
+
+    // Duplicates and future dates ignored safely
+    assert.deepEqual(
+      calculateTrackingStreak(
+        ["2026-12-25", "2026-12-25", "2026-12-26", "2026-12-27"],
+        "2026-12-26"
+      ),
+      { current: 2, best: 2, trackedToday: true }
+    );
   });
 });
 

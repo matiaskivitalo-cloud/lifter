@@ -10,10 +10,12 @@ import {
   ChevronRight,
   Droplets,
   Dumbbell,
+  Flame,
   Footprints,
   Pill,
   Scale,
   Sparkles,
+  X,
   Zap,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -95,6 +97,11 @@ interface DashboardData {
     name: string;
     exerciseCount: number;
   } | null;
+  streak?: {
+    current: number;
+    best: number;
+    trackedToday: boolean;
+  };
 }
 
 function TodayPageInner() {
@@ -104,6 +111,7 @@ function TodayPageInner() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showWeighModal, setShowWeighModal] = useState(false);
+  const [showStreakInfo, setShowStreakInfo] = useState(false);
   const [weightInput, setWeightInput] = useState("");
   const [toast, setToast] = useState<{ message: string; onUndo?: () => void }>({ message: "" });
   const latestWeightRef = useRef<number | null>(null);
@@ -220,22 +228,63 @@ function TodayPageInner() {
         setShowWeighModal(true);
       }}
       rightSlot={
-        <div className="flex items-center surface-pill rounded-full">
-          <button
-            onClick={() => setDate(shiftIsoDate(date, -1))}
-            className="w-10 h-10 flex items-center justify-center"
-            aria-label="Previous day"
-          >
-            <ChevronLeft size={16} />
-          </button>
-          <button
-            onClick={() => setDate(shiftIsoDate(date, 1))}
-            disabled={isToday}
-            className="w-10 h-10 flex items-center justify-center disabled:opacity-30"
-            aria-label="Next day"
-          >
-            <ChevronRight size={16} />
-          </button>
+        <div className="flex items-center gap-1.5">
+          {data?.streak && (() => {
+            const { current, trackedToday } = data.streak;
+            const isLit = trackedToday && current > 0;
+            const isAlive = !trackedToday && current > 0;
+            return (
+              <button
+                type="button"
+                onClick={() => setShowStreakInfo((v) => !v)}
+                aria-label={`Tracking streak: ${current} days`}
+                className="h-9 px-2.5 rounded-full flex items-center gap-1 text-xs font-bold tabular-nums border"
+                style={
+                  isLit
+                    ? {
+                        backgroundColor: "color-mix(in srgb, #F97316 14%, var(--surface))",
+                        borderColor: "color-mix(in srgb, #F97316 38%, transparent)",
+                        color: "#F97316",
+                      }
+                    : isAlive
+                    ? {
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
+                        color: "var(--text)",
+                      }
+                    : {
+                        backgroundColor: "var(--surface)",
+                        borderColor: "var(--border)",
+                        color: "var(--muted)",
+                      }
+                }
+              >
+                <Flame
+                  size={14}
+                  fill={isLit ? "#F97316" : "none"}
+                  color={isLit ? "#F97316" : isAlive ? "#FB923C" : "var(--muted)"}
+                />
+                <span>{current}</span>
+              </button>
+            );
+          })()}
+          <div className="flex items-center surface-pill rounded-full">
+            <button
+              onClick={() => setDate(shiftIsoDate(date, -1))}
+              className="w-9 h-9 flex items-center justify-center"
+              aria-label="Previous day"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              onClick={() => setDate(shiftIsoDate(date, 1))}
+              disabled={isToday}
+              className="w-9 h-9 flex items-center justify-center disabled:opacity-30"
+              aria-label="Next day"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
         </div>
       }
     >
@@ -245,6 +294,64 @@ function TodayPageInner() {
         </div>
       ) : (
         <>
+          {/* Expandable Tracking Streak Card */}
+          {showStreakInfo && data?.streak && (
+            <section
+              className="bento-card p-3.5 flex items-start justify-between gap-3 border"
+              style={{
+                borderColor:
+                  data.streak.trackedToday && data.streak.current > 0
+                    ? "color-mix(in srgb, #F97316 40%, var(--border))"
+                    : "var(--border)",
+              }}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor:
+                      data.streak.current > 0
+                        ? "color-mix(in srgb, #F97316 14%, var(--surface))"
+                        : "var(--surface)",
+                  }}
+                >
+                  <Flame
+                    size={18}
+                    fill={data.streak.trackedToday && data.streak.current > 0 ? "#F97316" : "none"}
+                    color={data.streak.current > 0 ? "#F97316" : "var(--muted)"}
+                  />
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+                    <span>{data.streak.current}-day streak</span>
+                    <span
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full surface-pill tabular-nums"
+                      style={{ color: "var(--muted)" }}
+                    >
+                      Best: {data.streak.best}d
+                    </span>
+                  </div>
+                  <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+                    {data.streak.trackedToday && data.streak.current > 0
+                      ? "Today is tracked — streak locked in."
+                      : data.streak.current > 0
+                      ? "Log a meal, weigh-in, supplement, or workout today to keep your streak alive."
+                      : "Log a meal, weigh-in, supplement, or workout to start your streak."}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowStreakInfo(false)}
+                aria-label="Close streak info"
+                className="w-7 h-7 rounded-full surface-pill flex items-center justify-center shrink-0"
+                style={{ color: "var(--muted)" }}
+              >
+                <X size={13} />
+              </button>
+            </section>
+          )}
+
           {/* UL Alert Banner (Distinct Crimson) */}
           {data && data.ulExceeded.length > 0 && (
             <Link

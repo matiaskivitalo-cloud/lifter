@@ -1,3 +1,5 @@
+import { shiftIsoDate } from "./nutrients";
+
 export interface DateValuePoint {
   date: string;
   value: number;
@@ -230,4 +232,53 @@ export function calculateWeeklyMuscleVolume(
     volume[k] = Math.round(volume[k] * 10) / 10;
   }
   return volume;
+}
+
+export interface TrackingStreak {
+  current: number;
+  best: number;
+  trackedToday: boolean;
+}
+
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Calculates consecutive tracked days ending today (or staying alive through
+ * yesterday if today has not been logged yet), plus the all-time best streak.
+ */
+export function calculateTrackingStreak(
+  trackedDates: Iterable<string>,
+  referenceDate: string
+): TrackingStreak {
+  const dateSet = new Set<string>();
+  for (const d of trackedDates) {
+    if (ISO_DAY_RE.test(d) && d <= referenceDate) {
+      dateSet.add(d);
+    }
+  }
+
+  const trackedToday = dateSet.has(referenceDate);
+  let current = 0;
+  let cursor = trackedToday ? referenceDate : shiftIsoDate(referenceDate, -1);
+
+  if (trackedToday || dateSet.has(cursor)) {
+    while (dateSet.has(cursor)) {
+      current += 1;
+      cursor = shiftIsoDate(cursor, -1);
+    }
+  }
+
+  const sorted = [...dateSet].sort();
+  let best = 0;
+  let run = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && sorted[i] === shiftIsoDate(sorted[i - 1], 1)) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    if (run > best) best = run;
+  }
+
+  return { current, best, trackedToday };
 }
