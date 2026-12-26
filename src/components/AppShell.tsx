@@ -16,6 +16,7 @@ import {
   Sparkles,
   Scale,
   Droplets,
+  ChevronLeft,
   X,
 } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
@@ -25,6 +26,8 @@ import { Toast } from "./Toast";
 interface AppShellProps {
   title: string;
   subtitle?: string;
+  backHref?: string;
+  backLabel?: string;
   rightSlot?: React.ReactNode;
   hideSettingsButton?: boolean;
   onQuickAdd?: () => void;
@@ -36,6 +39,8 @@ interface AppShellProps {
 export function AppShell({
   title,
   subtitle,
+  backHref,
+  backLabel,
   rightSlot,
   hideSettingsButton = false,
   onQuickAdd,
@@ -80,13 +85,24 @@ export function AppShell({
           borderColor: "var(--border)",
         }}
       >
-        <div className="min-w-0">
-          {subtitle && (
-            <div className="text-[11px] font-medium" style={{ color: "var(--muted)" }}>
-              {subtitle}
-            </div>
+        <div className="flex items-center gap-2.5 min-w-0">
+          {backHref && (
+            <Link
+              href={backHref}
+              aria-label={backLabel || "Go back"}
+              className="w-9 h-9 rounded-full surface-pill flex items-center justify-center shrink-0"
+            >
+              <ChevronLeft size={18} />
+            </Link>
           )}
-          <h1 className="text-xl font-bold tracking-tight truncate">{title}</h1>
+          <div className="min-w-0">
+            {subtitle && (
+              <div className="text-[11px] font-medium" style={{ color: "var(--muted)" }}>
+                {subtitle}
+              </div>
+            )}
+            <h1 className="text-xl font-bold tracking-tight truncate">{title}</h1>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

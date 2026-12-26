@@ -116,16 +116,23 @@ export default function LiveWorkoutPage() {
   }
 
   async function discardWorkout() {
-    if (!window.confirm("Discard this workout? Logged sets in this session will be deleted.")) {
+    const completed = session?.status === "completed";
+    if (
+      !window.confirm(
+        completed
+          ? "Delete this workout from history? Logged sets in this session will be deleted."
+          : "Discard this workout? Logged sets in this session will be deleted."
+      )
+    ) {
       return;
     }
     await fetch(`/api/workouts/${params.id}`, { method: "DELETE" });
-    router.push("/lift");
+    router.push(completed ? "/lift?tab=history" : "/lift");
   }
 
   if (!session) {
     return (
-      <AppShell title="Workout" subtitle="Loading...">
+      <AppShell title="Workout" subtitle="Loading..." backHref="/lift" backLabel="Back to Lift">
         <div className="bento-card p-6 text-center text-xs" style={{ color: "var(--muted)" }}>
           Loading session...
         </div>
@@ -163,6 +170,8 @@ export default function LiveWorkoutPage() {
           ? `Completed • ${formatDisplayDate(session.completedAt || session.startedAt)}`
           : "Live Session"
       }
+      backHref={isCompleted ? "/lift?tab=history" : "/lift"}
+      backLabel={isCompleted ? "Back to workout history" : "Back to Lift"}
       rightSlot={
         !isCompleted ? (
           <button

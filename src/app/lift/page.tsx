@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Camera, Dumbbell, History, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ModernSelect } from "@/components/ModernSelect";
@@ -38,9 +38,15 @@ interface SessionSummary {
   exercises: Array<{ id: string; exercise: Exercise; sets: Array<{ isCompleted: boolean }> }>;
 }
 
-export default function LiftPage() {
+function LiftPageInner() {
   const router = useRouter();
-  const [tab, setTab] = useState<"train" | "volume" | "history" | "exercises">("train");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab: "train" | "volume" | "history" | "exercises" =
+    tabParam === "history" || tabParam === "volume" || tabParam === "exercises"
+      ? tabParam
+      : "train";
+  const [tab, setTab] = useState<"train" | "volume" | "history" | "exercises">(initialTab);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [exercises, setExercises] = useState<Exercise[]>([]);
@@ -592,5 +598,13 @@ export default function LiftPage() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+export default function LiftPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-center">Loading lift...</div>}>
+      <LiftPageInner />
+    </Suspense>
   );
 }
