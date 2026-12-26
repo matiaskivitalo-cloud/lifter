@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Check,
   Copy,
   Download,
   Eye,
@@ -89,6 +90,7 @@ export default function SettingsPage() {
   const [toast, setToast] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [showToken, setShowToken] = useState(false);
+  const [copiedToken, setCopiedToken] = useState(false);
 
   // Macro & calorie locking + auto-fill state
   const [autoBalance, setAutoBalance] = useState(true);
@@ -135,6 +137,51 @@ export default function SettingsPage() {
   function flash(msg: string) {
     setToast(msg);
     setTimeout(() => setToast(""), 2500);
+  }
+
+  async function copyToClipboard(text: string): Promise<boolean> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall back to execCommand below (e.g. non-HTTPS LAN URLs on iOS Safari)
+      }
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.readOnly = true;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      ta.style.top = "0";
+      ta.style.fontSize = "16px";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function copySyncToken() {
+    if (!profile?.healthSyncToken) {
+      flash("No sync token yet — tap regenerate.");
+      return;
+    }
+    const ok = await copyToClipboard(profile.healthSyncToken);
+    if (ok) {
+      setCopiedToken(true);
+      flash("Copied sync token.");
+      setTimeout(() => setCopiedToken(false), 2000);
+    } else {
+      setShowToken(true);
+      flash("Token revealed — tap and copy manually.");
+    }
   }
 
   function handleMacroFieldChange(field: MacroGoalField, raw: string) {
@@ -664,7 +711,11 @@ export default function SettingsPage() {
           POST {origin}/api/sync/health
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex-1 surface-pill rounded-xl px-3 py-2.5 text-[11px] font-mono truncate">
+          <div
+            className={`flex-1 surface-pill rounded-xl px-3 py-2.5 text-[11px] font-mono ${
+              showToken ? "select-all break-all" : "truncate"
+            }`}
+          >
             {showToken ? profile?.healthSyncToken || "—" : maskedToken}
           </div>
           <button
@@ -677,16 +728,15 @@ export default function SettingsPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (profile?.healthSyncToken) {
-                navigator.clipboard.writeText(profile.healthSyncToken);
-                flash("Copied sync token.");
-              }
-            }}
+            onClick={copySyncToken}
             className="w-10 h-10 rounded-xl surface-pill flex items-center justify-center shrink-0"
-            aria-label="Copy token"
+            aria-label={copiedToken ? "Copied sync token" : "Copy token"}
           >
-            <Copy size={15} />
+            {copiedToken ? (
+              <Check size={15} style={{ color: "var(--status-ok)" }} />
+            ) : (
+              <Copy size={15} />
+            )}
           </button>
           <button
             type="button"
