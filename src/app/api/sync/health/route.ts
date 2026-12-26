@@ -1,18 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { healthSyncPayloadSchema } from "@/lib/health-sync";
 import { todayIsoDate } from "@/lib/nutrients";
-
-const payloadSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  steps: z.coerce.number().int().min(0).max(200000).optional(),
-  activeKcal: z.coerce.number().min(0).max(15000).optional(),
-  basalKcal: z.coerce.number().min(0).max(10000).optional(),
-  totalKcal: z.coerce.number().min(0).max(20000).optional(),
-  sleepMinutes: z.coerce.number().int().min(0).max(1440).optional(),
-  restingHr: z.coerce.number().int().min(25).max(220).optional(),
-  weightKg: z.coerce.number().min(20).max(350).optional(),
-});
 
 /**
  * Authenticated webhook for iPhone Shortcuts (Apple Health / Garmin Connect bridge).
@@ -36,7 +25,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const parsed = payloadSchema.safeParse(body);
+    const parsed = healthSyncPayloadSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
     }

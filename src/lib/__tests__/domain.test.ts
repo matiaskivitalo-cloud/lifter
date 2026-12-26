@@ -23,6 +23,7 @@ import {
   resolveGoalForDate,
 } from "../analytics";
 import { mapOffNutriments } from "../food-apis";
+import { healthSyncPayloadSchema } from "../health-sync";
 
 describe("Nutrition helpers", () => {
   it("scales nutrients proportionally by grams", () => {
@@ -371,5 +372,56 @@ describe("Open Food Facts nutrient mapping", () => {
     assert.equal(mapped.zinc, undefined);
     assert.equal(mapped.calcium, undefined);
     assert.equal(mapped.protein, 20);
+  });
+});
+
+describe("Apple Health / Garmin sync payload parsing", () => {
+  it("ignores empty strings, whitespace, null, and zero on optional missing fields", () => {
+    const res = healthSyncPayloadSchema.safeParse({
+      date: "",
+      steps: "  ",
+      activeKcal: null,
+      basalKcal: "",
+      sleepMinutes: 0,
+      restingHr: "",
+      weightKg: "",
+    });
+    assert.equal(res.success, true);
+    if (res.success) {
+      assert.equal(res.data.date, undefined);
+      assert.equal(res.data.steps, undefined);
+      assert.equal(res.data.activeKcal, undefined);
+      assert.equal(res.data.basalKcal, undefined);
+      assert.equal(res.data.sleepMinutes, undefined);
+      assert.equal(res.data.restingHr, undefined);
+      assert.equal(res.data.weightKg, undefined);
+    }
+  });
+
+  it("handles decimal commas, thousand spaces, floats, and full ISO timestamps", () => {
+    const res = healthSyncPayloadSchema.safeParse({
+      date: "2026-12-26T22:50:00+02:00",
+      steps: "10 240.6",
+      activeKcal: "610,5",
+      basalKcal: "1 820",
+      sleepMinutes: 438.7,
+      restingHr: "52.4",
+      weightKg: "82,4",
+    });
+    assert.equal(res.success, true);
+    if (res.success) {
+      assert.equal(res.data.date, "2026-12-26");
+      assert.equal(res.data.steps, 10241);
+      assert.equal(res.data.activeKcal, 610.5);
+      assert.equal(res.data.basalKcal, 1820);
+      assert.equal(res.data.sleepMinutes, 439);
+      assert.equal(res.data.restingHr, 52);
+      assert.equal(res.data.weightKg, 82.4);
+    }
+  });
+
+  it("rejects truly out-of-range numbers", () => {
+    assert.equal(healthSyncPayloadSchema.safeParse({ weightKg: 5 }).success, false);
+    assert.equal(healthSyncPayloadSchema.safeParse({ restingHr: 5 }).success, false);
   });
 });
