@@ -22,6 +22,7 @@ interface HealthMetricRow {
   totalKcal: number | null;
   sleepMinutes: number | null;
   restingHr: number | null;
+  stepGoal?: number;
 }
 
 interface AnalyticsData {
@@ -30,7 +31,14 @@ interface AnalyticsData {
   stepGoal?: number;
   macroGoals: { protein: number; carbs: number; fat: number };
   weightSeries: Array<{ date: string; value: number; avg: number }>;
-  calorieSeries: Array<{ date: string; calories: number; protein: number; carbs: number; fat: number }>;
+  calorieSeries: Array<{
+    date: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    goal?: number;
+  }>;
   healthMetrics?: HealthMetricRow[];
   adaptiveTdee: {
     tdee: number | null;
@@ -158,7 +166,7 @@ export default function StatsPage() {
   const stepGoal = data?.stepGoal ?? 10000;
   const stepsSeries = healthRows
     .filter((h) => h.steps !== null && h.steps > 0)
-    .map((h) => ({ date: h.date, value: h.steps as number }));
+    .map((h) => ({ date: h.date, value: h.steps as number, goal: h.stepGoal }));
   const avgSteps =
     stepsSeries.length > 0
       ? Math.round(stepsSeries.reduce((s, d) => s + d.value, 0) / stepsSeries.length)

@@ -16,6 +16,7 @@ import {
   calculateEstimated1RM,
   calculateMovingAverage,
   calculateWeeklyMuscleVolume,
+  resolveGoalForDate,
 } from "../analytics";
 import { mapOffNutriments } from "../food-apis";
 
@@ -213,6 +214,22 @@ describe("Workout & biometric analytics", () => {
     assert.equal(volume.triceps, 1.5);
     assert.equal(volume.shoulders, 1.5);
     assert.equal(volume.back, 0);
+  });
+
+  it("resolves dated goal snapshots so changes only apply forward", () => {
+    const history = [
+      { effectiveDate: "1970-01-01", calorieGoal: 2900 },
+      { effectiveDate: "2026-11-11", calorieGoal: 2400 },
+      { effectiveDate: "2026-12-26", calorieGoal: 3000 },
+    ];
+    const fallback = { effectiveDate: "2026-12-26", calorieGoal: 3000 };
+    assert.equal(resolveGoalForDate("2026-10-01", history, fallback).calorieGoal, 2900);
+    assert.equal(resolveGoalForDate("2026-11-10", history, fallback).calorieGoal, 2900);
+    assert.equal(resolveGoalForDate("2026-11-11", history, fallback).calorieGoal, 2400);
+    assert.equal(resolveGoalForDate("2026-12-25", history, fallback).calorieGoal, 2400);
+    assert.equal(resolveGoalForDate("2026-12-26", history, fallback).calorieGoal, 3000);
+    assert.equal(resolveGoalForDate("2027-01-05", history, fallback).calorieGoal, 3000);
+    assert.equal(resolveGoalForDate("2026-12-26", [], fallback).calorieGoal, 3000);
   });
 });
 

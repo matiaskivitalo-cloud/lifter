@@ -17,6 +17,37 @@ export interface AdaptiveTDEEResult {
   hint: string;
 }
 
+export interface GoalSnapshot {
+  effectiveDate: string;
+  calorieGoal: number;
+  proteinGoal: number;
+  carbsGoal: number;
+  fatGoal: number;
+  waterGoalMl: number;
+  stepGoal: number;
+}
+
+/**
+ * Resolves the goal snapshot active on `date` from `historyAsc` (sorted ascending by effectiveDate).
+ * Changing a goal only affects dates on or after the change date.
+ */
+export function resolveGoalForDate<T extends { effectiveDate: string }>(
+  date: string,
+  historyAsc: T[],
+  fallback: T
+): T {
+  if (historyAsc.length === 0) return fallback;
+  let active = historyAsc[0];
+  for (const h of historyAsc) {
+    if (h.effectiveDate <= date) {
+      active = h;
+    } else {
+      break;
+    }
+  }
+  return active;
+}
+
 export interface MuscleVolumeSession {
   completedAt: Date | string | null;
   status: string;

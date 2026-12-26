@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { generateRandomToken, hashPassword } from "@/lib/auth";
+import { todayIsoDate } from "@/lib/nutrients";
 
 const updateSchema = z.object({
   displayName: z.string().min(1).max(60).optional(),
@@ -68,6 +69,18 @@ export async function PUT(req: NextRequest) {
       data.passwordHash = hashPassword(newPassword);
     }
 
+    const prevProfile = await prisma.userProfile.findUnique({
+      where: { id: "default" },
+      select: {
+        calorieGoal: true,
+        proteinGoal: true,
+        carbsGoal: true,
+        fatGoal: true,
+        waterGoalMl: true,
+        stepGoal: true,
+      },
+    });
+
     const profile = await prisma.userProfile.update({
       where: { id: "default" },
       data,
@@ -87,6 +100,58 @@ export async function PUT(req: NextRequest) {
         healthSyncToken: true,
       },
     });
+
+    const goalChanged =
+      prevProfile &&
+      ((fields.calorieGoal !== undefined && fields.calorieGoal !== prevProfile.calorieGoal) ||
+        (fields.proteinGoal !== undefined && fields.proteinGoal !== prevProfile.proteinGoal) ||
+        (fields.carbsGoal !== undefined && fields.carbsGoal !== prevProfile.carbsGoal) ||
+        (fields.fatGoal !== undefined && fields.fatGoal !== prevProfile.fatGoal) ||
+        (fields.waterGoalMl !== undefined && fields.waterGoalMl !== prevProfile.waterGoalMl) ||
+        (fields.stepGoal !== undefined && fields.stepGoal !== prevProfile.stepGoal));
+
+    if (goalChanged && prevProfile) {
+      const today = todayIsoDate();
+      const earlier = await prisma.goalHistory.findFirst({
+        where: { effectiveDate: { lt: today } },
+        select: { id: true },
+      });
+      if (!earlier) {
+        await prisma.goalHistory.upsert({
+          where: { effectiveDate: "1970-01-01" },
+          update: {},
+          create: {
+            effectiveDate: "1970-01-01",
+            calorieGoal: prevProfile.calorieGoal,
+            proteinGoal: prevProfile.proteinGoal,
+            carbsGoal: prevProfile.carbsGoal,
+            fatGoal: prevProfile.fatGoal,
+            waterGoalMl: prevProfile.waterGoalMl,
+            stepGoal: prevProfile.stepGoal,
+          },
+        });
+      }
+      await prisma.goalHistory.upsert({
+        where: { effectiveDate: today },
+        update: {
+          calorieGoal: profile.calorieGoal,
+          proteinGoal: profile.proteinGoal,
+          carbsGoal: profile.carbsGoal,
+          fatGoal: profile.fatGoal,
+          waterGoalMl: profile.waterGoalMl,
+          stepGoal: profile.stepGoal,
+        },
+        create: {
+          effectiveDate: today,
+          calorieGoal: profile.calorieGoal,
+          proteinGoal: profile.proteinGoal,
+          carbsGoal: profile.carbsGoal,
+          fatGoal: profile.fatGoal,
+          waterGoalMl: profile.waterGoalMl,
+          stepGoal: profile.stepGoal,
+        },
+      });
+    }
 
     // Keep macro NutrientTarget RDIs in sync
     if (fields.calorieGoal !== undefined) {

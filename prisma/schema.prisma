@@ -26,6 +26,20 @@ model UserProfile {
   updatedAt       DateTime @updatedAt
 }
 
+model GoalHistory {
+  id            String   @id @default(cuid())
+  effectiveDate String   @unique // YYYY-MM-DD (applies on this date and onward until next entry)
+  calorieGoal   Float
+  proteinGoal   Float
+  carbsGoal     Float
+  fatGoal       Float
+  waterGoalMl   Float
+  stepGoal      Int
+  createdAt     DateTime @default(now())
+
+  @@index([effectiveDate])
+}
+
 model NutrientTarget {
   id         String  @id @default(cuid())
   key        String  @unique

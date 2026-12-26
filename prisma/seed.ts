@@ -520,6 +520,20 @@ async function main() {
     });
   }
 
+  if ((await prisma.goalHistory.count()) === 0) {
+    await prisma.goalHistory.create({
+      data: {
+        effectiveDate: "1970-01-01",
+        calorieGoal: existingProfile?.calorieGoal ?? 2600,
+        proteinGoal: existingProfile?.proteinGoal ?? 170,
+        carbsGoal: existingProfile?.carbsGoal ?? 290,
+        fatGoal: existingProfile?.fatGoal ?? 80,
+        waterGoalMl: existingProfile?.waterGoalMl ?? 3000,
+        stepGoal: existingProfile?.stepGoal ?? 10000,
+      },
+    });
+  }
+
   // 2. Nutrient Targets (NNR 2023 & EFSA ULs)
   const nnrUpdates = new Set(["cholesterol", "saturatedFat", "sugars", "omega3"]);
   for (const n of NUTRIENT_CATALOG) {

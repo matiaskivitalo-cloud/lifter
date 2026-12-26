@@ -621,12 +621,66 @@ export function DualWeightChart({
   );
 }
 
+function computeBarLayout(count: number, padL: number, innerW: number) {
+  if (count <= 0) return { barW: 0, gap: 0, startX: padL };
+  if (count <= 12) {
+    const slotW = innerW / count;
+    const barW = Math.min(30, slotW * 0.68);
+    const gap = Math.min(8, Math.max(2, slotW - barW));
+    const totalW = count * barW + (count - 1) * gap;
+    return { barW, gap, startX: padL + (innerW - totalW) / 2 };
+  }
+  const slotW = innerW / count;
+  const gap =
+    count > 60
+      ? Math.min(0.9, slotW * 0.25)
+      : count > 25
+      ? Math.min(1.6, slotW * 0.28)
+      : Math.min(3, slotW * 0.3);
+  const barW = Math.max(0.8, slotW - gap);
+  const totalW = count * barW + (count - 1) * gap;
+  return { barW, gap, startX: padL + (innerW - totalW) / 2 };
+}
+
+function buildSteppedGoalPath(
+  goals: number[],
+  startX: number,
+  barW: number,
+  gap: number,
+  toY: (g: number) => number
+): string {
+  if (goals.length === 0) return "";
+  let d = "";
+  let prevY = toY(goals[0]);
+  d += `M ${startX.toFixed(1)} ${prevY.toFixed(1)}`;
+  for (let i = 0; i < goals.length; i++) {
+    const y = toY(goals[i]);
+    const xEnd =
+      i === goals.length - 1
+        ? startX + i * (barW + gap) + barW
+        : startX + (i + 1) * (barW + gap);
+    if (i > 0 && Math.abs(y - prevY) > 0.1) {
+      d += ` V ${y.toFixed(1)}`;
+    }
+    d += ` H ${xEnd.toFixed(1)}`;
+    prevY = y;
+  }
+  return d;
+}
+
 export function CalorieBarChart({
   data,
   goal,
   height = 152,
 }: {
-  data: Array<{ date: string; calories: number; protein?: number; carbs?: number; fat?: number }>;
+  data: Array<{
+    date: string;
+    calories: number;
+    protein?: number;
+    carbs?: number;
+    fat?: number;
+    goal?: number;
+  }>;
   goal: number;
   height?: number;
 }) {
@@ -641,25 +695,28 @@ export function CalorieBarChart({
     );
   }
 
-  const w = 340;
-  const padL = 42;
+  const w = 400;
+  const padL = 44;
   const padR = 12;
   const padT = 12;
   const padB = 22;
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
-  const maxVal = Math.max(goal * 1.15, ...data.map((d) => d.calories), 1);
+  const dayGoals = data.map((d) => d.goal ?? goal);
+  const maxVal = Math.max(
+    ...data.map((d, i) => Math.max(d.calories, dayGoals[i] * 1.12)),
+    1
+  );
   const midVal = Math.round(maxVal / 2);
-  const gap = data.length > 20 ? 2.5 : 4;
-  const barW = Math.min(34, Math.max(3, (innerW - gap * (data.length - 1)) / data.length));
-  const totalW = data.length * barW + Math.max(0, data.length - 1) * gap;
-  const startX = padL + (innerW - totalW) / 2;
-  const goalY = padT + (1 - goal / maxVal) * innerH;
+  const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
+  const toY = (v: number) => padT + (1 - v / maxVal) * innerH;
+  const goalPath = buildSteppedGoalPath(dayGoals, startX, barW, gap, toY);
   const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
 
   const displayIdx = activeIdx !== null && activeIdx < data.length ? activeIdx : data.length - 1;
   const activeD = data[displayIdx];
-  const isOver = activeD.calories > goal;
+  const activeGoal = dayGoals[displayIdx];
+  const isOver = activeD.calories > activeGoal;
 
   return (
     <div className="space-y-1.5">
@@ -670,7 +727,7 @@ export function CalorieBarChart({
         </span>
         <span className="tabular-nums">
           <strong style={{ color: isOver ? "var(--status-low)" : "var(--text)" }}>
-            {activeD.calories.toLocaleString()} kcal
+            {activeD.calories.toLocaleString()} / {Math.round(activeGoal).toLocaleString()} kcal
           </strong>
           {activeD.protein !== undefined && (
             <span className="ml-1.5 text-[10px]" style={{ color: "var(--muted)" }}>
@@ -720,7 +777,7 @@ export function CalorieBarChart({
           const bh = Math.max(2, (d.calories / maxVal) * innerH);
           const x = startX + i * (barW + gap);
           const y = padT + innerH - bh;
-          const overGoal = d.calories > goal;
+          const overGoal = d.calories > dayGoals[i];
           const isSelected = activeIdx === null || i === activeIdx;
           return (
             <rect
@@ -729,23 +786,21 @@ export function CalorieBarChart({
               y={y}
               width={barW}
               height={bh}
-              rx={Math.min(4, barW / 2)}
+              rx={Math.min(3, barW / 2)}
               fill={overGoal ? "var(--status-low)" : "var(--primary)"}
               opacity={isSelected ? (i === activeIdx ? 1 : 0.85) : 0.35}
             >
-              <title>{`${formatDisplayDate(d.date)}: ${d.calories} kcal`}</title>
+              <title>{`${formatDisplayDate(d.date)}: ${d.calories} / ${Math.round(dayGoals[i])} kcal`}</title>
             </rect>
           );
         })}
 
-        {/* Clean dashed goal line (no overlapping pill inside the plot area) */}
-        <line
-          x1={padL}
-          y1={goalY}
-          x2={w - padR}
-          y2={goalY}
+        {/* Stepped dashed goal line (changes only affect dates after change) */}
+        <path
+          d={goalPath}
+          fill="none"
           stroke="var(--status-ok)"
-          strokeWidth="1.6"
+          strokeWidth="1.7"
           strokeDasharray="4 4"
         />
 
@@ -795,7 +850,7 @@ export function MetricBarChart({
   formatValue,
   emptyMessage = "No activity data synced for this period.",
 }: {
-  data: Array<{ date: string; value: number; detail?: string }>;
+  data: Array<{ date: string; value: number; goal?: number; detail?: string }>;
   goal?: number;
   unit?: string;
   barColor?: string;
@@ -813,25 +868,31 @@ export function MetricBarChart({
   const fmt = (v: number) =>
     formatValue ? formatValue(v) : `${Math.round(v).toLocaleString()}${unit}`;
 
-  const w = 340;
-  const padL = 42;
+  const w = 400;
+  const padL = 44;
   const padR = 12;
   const padT = 12;
   const padB = 22;
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
-  const maxVal = Math.max(goal ? goal * 1.1 : 0, ...data.map((d) => d.value), 1);
+  const dayGoals = data.map((d) => d.goal ?? goal);
+  const maxVal = Math.max(
+    ...data.map((d, i) => Math.max(d.value, dayGoals[i] ? dayGoals[i]! * 1.1 : 0)),
+    1
+  );
   const midVal = Math.round(maxVal / 2);
-  const gap = data.length > 20 ? 2.5 : 4;
-  const barW = Math.min(34, Math.max(3, (innerW - gap * (data.length - 1)) / data.length));
-  const totalW = data.length * barW + Math.max(0, data.length - 1) * gap;
-  const startX = padL + (innerW - totalW) / 2;
-  const goalY = goal !== undefined ? padT + (1 - goal / maxVal) * innerH : null;
+  const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
+  const toY = (v: number) => padT + (1 - v / maxVal) * innerH;
+  const hasGoals = dayGoals.every((g): g is number => g !== undefined);
+  const goalPath = hasGoals
+    ? buildSteppedGoalPath(dayGoals as number[], startX, barW, gap, toY)
+    : null;
   const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
 
   const displayIdx = activeIdx !== null && activeIdx < data.length ? activeIdx : data.length - 1;
   const activeD = data[displayIdx];
-  const metGoal = goal !== undefined && activeD.value >= goal;
+  const activeGoal = dayGoals[displayIdx];
+  const metGoal = activeGoal !== undefined && activeD.value >= activeGoal;
 
   const shortTick = (v: number) =>
     v >= 1000 ? `${Math.round((v / 1000) * 10) / 10}k` : String(Math.round(v));
@@ -848,6 +909,11 @@ export function MetricBarChart({
           style={{ color: metGoal ? goalMetColor : "var(--text)" }}
         >
           {fmt(activeD.value)}
+          {activeGoal !== undefined ? (
+            <span className="font-normal text-[10px] ml-1" style={{ color: "var(--muted)" }}>
+              / {Math.round(activeGoal).toLocaleString()}
+            </span>
+          ) : null}
         </span>
       </div>
 
@@ -891,7 +957,8 @@ export function MetricBarChart({
           const bh = Math.max(2, (d.value / maxVal) * innerH);
           const x = startX + i * (barW + gap);
           const y = padT + innerH - bh;
-          const hit = goal !== undefined && d.value >= goal;
+          const g = dayGoals[i];
+          const hit = g !== undefined && d.value >= g;
           const isSelected = activeIdx === null || i === activeIdx;
           return (
             <rect
@@ -900,7 +967,7 @@ export function MetricBarChart({
               y={y}
               width={barW}
               height={bh}
-              rx={Math.min(4, barW / 2)}
+              rx={Math.min(3, barW / 2)}
               fill={hit ? goalMetColor : barColor}
               opacity={isSelected ? (i === activeIdx ? 1 : 0.85) : 0.32}
             >
@@ -909,16 +976,14 @@ export function MetricBarChart({
           );
         })}
 
-        {goalY !== null && (
-          <line
-            x1={padL}
-            y1={goalY}
-            x2={w - padR}
-            y2={goalY}
+        {goalPath && (
+          <path
+            d={goalPath}
+            fill="none"
             stroke={goalMetColor}
-            strokeWidth="1.4"
+            strokeWidth="1.5"
             strokeDasharray="4 4"
-            strokeOpacity="0.85"
+            strokeOpacity="0.9"
           />
         )}
 
@@ -964,8 +1029,8 @@ export function StackedBurnChart({
     );
   }
 
-  const w = 340;
-  const padL = 42;
+  const w = 400;
+  const padL = 44;
   const padR = 12;
   const padT = 12;
   const padB = 22;
@@ -973,10 +1038,7 @@ export function StackedBurnChart({
   const innerH = height - padT - padB;
   const maxVal = Math.max(...data.map((d) => Math.max(d.totalKcal, d.basalKcal + d.activeKcal)), 1) * 1.1;
   const midVal = Math.round(maxVal / 2);
-  const gap = data.length > 20 ? 2.5 : 4;
-  const barW = Math.min(34, Math.max(3, (innerW - gap * (data.length - 1)) / data.length));
-  const totalW = data.length * barW + Math.max(0, data.length - 1) * gap;
-  const startX = padL + (innerW - totalW) / 2;
+  const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
   const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
 
   const displayIdx = activeIdx !== null && activeIdx < data.length ? activeIdx : data.length - 1;

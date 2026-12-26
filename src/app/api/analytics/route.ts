@@ -6,6 +6,7 @@ import {
   calculateEstimated1RM,
   calculateMovingAverage,
   calculateWeeklyMuscleVolume,
+  resolveGoalForDate,
 } from "@/lib/analytics";
 
 export async function GET(req: NextRequest) {
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
     const today = todayIsoDate();
     const startDate = shiftIsoDate(today, -rangeDays);
 
-    const [profile, weightLogs, foodEntries, healthMetrics, exercises, completedSessions] =
+    const [profile, goalHistory, weightLogs, foodEntries, healthMetrics, exercises, completedSessions] =
       await Promise.all([
         prisma.userProfile.findUnique({
           where: { id: "default" },
@@ -26,8 +27,12 @@ export async function GET(req: NextRequest) {
             proteinGoal: true,
             carbsGoal: true,
             fatGoal: true,
+            waterGoalMl: true,
             stepGoal: true,
           },
+        }),
+        prisma.goalHistory.findMany({
+          orderBy: { effectiveDate: "asc" },
         }),
         prisma.bodyWeightLog.findMany({
           where: { date: { gte: startDate } },
@@ -82,6 +87,16 @@ export async function GET(req: NextRequest) {
       byDate.set(e.date, curr);
     }
 
+    const fallbackGoal = {
+      effectiveDate: "1970-01-01",
+      calorieGoal: profile?.calorieGoal ?? 2600,
+      proteinGoal: profile?.proteinGoal ?? 170,
+      carbsGoal: profile?.carbsGoal ?? 290,
+      fatGoal: profile?.fatGoal ?? 80,
+      waterGoalMl: profile?.waterGoalMl ?? 3000,
+      stepGoal: profile?.stepGoal ?? 10000,
+    };
+
     const calorieSeries = [...byDate.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, m]) => ({
@@ -90,7 +105,13 @@ export async function GET(req: NextRequest) {
         protein: Math.round(m.protein),
         carbs: Math.round(m.carbs),
         fat: Math.round(m.fat),
+        goal: Math.round(resolveGoalForDate(date, goalHistory, fallbackGoal).calorieGoal),
       }));
+
+    const healthMetricsWithGoals = healthMetrics.map((h) => ({
+      ...h,
+      stepGoal: resolveGoalForDate(h.date, goalHistory, fallbackGoal).stepGoal,
+    }));
 
     // 3. Adaptive TDEE & Apple Health burn comparison
     const adaptiveTdee = calculateAdaptiveTDEE(
@@ -175,7 +196,7 @@ export async function GET(req: NextRequest) {
       },
       weightSeries,
       calorieSeries,
-      healthMetrics,
+      healthMetrics: healthMetricsWithGoals,
       adaptiveTdee,
       avgWatchBurn,
       exercises,

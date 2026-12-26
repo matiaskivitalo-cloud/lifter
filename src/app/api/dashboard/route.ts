@@ -8,7 +8,11 @@ import {
   sumNutrients,
   todayIsoDate,
 } from "@/lib/nutrients";
-import { calculateMovingAverage, calculateWeeklyMuscleVolume } from "@/lib/analytics";
+import {
+  calculateMovingAverage,
+  calculateWeeklyMuscleVolume,
+  resolveGoalForDate,
+} from "@/lib/analytics";
 import { ensureDefaultMealGroups } from "@/lib/meals";
 
 export async function GET(req: NextRequest) {
@@ -18,6 +22,7 @@ export async function GET(req: NextRequest) {
 
     const [
       profile,
+      goalHistory,
       targets,
       mealGroups,
       quickLogs,
@@ -41,6 +46,7 @@ export async function GET(req: NextRequest) {
           healthSyncToken: true,
         },
       }),
+      prisma.goalHistory.findMany({ orderBy: { effectiveDate: "asc" } }),
       prisma.nutrientTarget.findMany({ orderBy: { sortOrder: "asc" } }),
       prisma.mealGroup.findMany({
         where: { date },
@@ -104,12 +110,23 @@ export async function GET(req: NextRequest) {
     }
     loggedWaterMl = Math.round(loggedWaterMl);
 
+    const fallbackGoal = {
+      effectiveDate: "1970-01-01",
+      calorieGoal: profile?.calorieGoal ?? 2600,
+      proteinGoal: profile?.proteinGoal ?? 170,
+      carbsGoal: profile?.carbsGoal ?? 290,
+      fatGoal: profile?.fatGoal ?? 80,
+      waterGoalMl: profile?.waterGoalMl ?? 3000,
+      stepGoal: profile?.stepGoal ?? 10000,
+    };
+    const dateGoal = resolveGoalForDate(date, goalHistory, fallbackGoal);
+
     const macroGoals = {
-      calories: profile?.calorieGoal ?? 2600,
-      protein: profile?.proteinGoal ?? 170,
-      carbs: profile?.carbsGoal ?? 290,
-      fat: profile?.fatGoal ?? 80,
-      water: profile?.waterGoalMl ?? 3000,
+      calories: dateGoal.calorieGoal,
+      protein: dateGoal.proteinGoal,
+      carbs: dateGoal.carbsGoal,
+      fat: dateGoal.fatGoal,
+      water: dateGoal.waterGoalMl,
     };
 
     const nutrientStatuses = targets.map((t) => {
@@ -191,7 +208,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       date,
-      profile,
+      profile: profile ? { ...profile, stepGoal: dateGoal.stepGoal } : null,
       totals,
       hydration: {
         loggedWaterMl,
