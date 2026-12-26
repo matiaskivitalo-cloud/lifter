@@ -413,14 +413,19 @@ export default function StatsPage() {
               Avg {avgCalories.toLocaleString()} kcal / day
             </p>
           </div>
-          <div className="flex items-center gap-2.5 text-[10px] shrink-0" style={{ color: "var(--muted)" }}>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] shrink-0" style={{ color: "var(--muted)" }}>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: "var(--primary)" }} />
-              Under
+              <span className="w-2.5 h-0.5 rounded-full" style={{ backgroundColor: "var(--primary)" }} />
+              7d trend
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: "var(--status-low)" }} />
-              Over
+            <span
+              className="px-1.5 py-0.5 rounded tabular-nums font-medium"
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--status-ok) 16%, transparent)",
+                color: "var(--status-ok)",
+              }}
+            >
+              ±120 band
             </span>
             <span className="tabular-nums font-semibold" style={{ color: "var(--status-ok)" }}>
               — {Math.round(data?.calorieGoal ?? 2600)}
@@ -505,6 +510,7 @@ export default function StatsPage() {
           <MetricBarChart
             data={stepsSeries}
             goal={stepGoal}
+            bandTolerance={1000}
             unit=" steps"
           />
         </section>
@@ -528,6 +534,8 @@ export default function StatsPage() {
             color="#A78BFA"
             goal={8}
             goalLabel="8h"
+            bandTolerance={0.5}
+            showTrend
             preferredStep={1}
             formatTick={(v) => `${Math.round(v * 10) / 10}h`}
             formatValue={formatSleepHours}
@@ -552,6 +560,7 @@ export default function StatsPage() {
             data={rhrSeries}
             unit=" bpm"
             color="#F43F5E"
+            showTrend
           />
         </section>
       )}

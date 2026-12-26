@@ -314,3 +314,81 @@ export function computeDateTicks(
   ticks.sort((a, b) => a.x - b.x);
   return ticks;
 }
+
+export function computeRollingTrend(values: number[], windowSize?: number): number[] {
+  if (values.length === 0) return [];
+  const win = windowSize ?? (values.length > 14 ? 7 : 3);
+  return values.map((_, i) => {
+    const start = Math.max(0, i - win + 1);
+    const slice = values.slice(start, i + 1);
+    const avg = slice.reduce((a, b) => a + b, 0) / slice.length;
+    return Math.round(avg * 100) / 100;
+  });
+}
+
+export function buildSteppedBandPolygon(
+  xs: number[],
+  goals: number[],
+  tolerance: number,
+  toY: (v: number) => number,
+  rightEdgeX?: number
+): string {
+  const n = Math.min(xs.length, goals.length);
+  if (n === 0) return "";
+
+  if (n === 1) {
+    const x0 = xs[0] - 8;
+    const x1 = xs[0] + 8;
+    const yTop = toY(goals[0] + tolerance).toFixed(1);
+    const yBot = toY(goals[0] - tolerance).toFixed(1);
+    return `${x0.toFixed(1)},${yTop} ${x1.toFixed(1)},${yTop} ${x1.toFixed(1)},${yBot} ${x0.toFixed(1)},${yBot}`;
+  }
+
+  const endX = rightEdgeX ?? xs[n - 1];
+  const upper: string[] = [`${xs[0].toFixed(1)},${toY(goals[0] + tolerance).toFixed(1)}`];
+  for (let i = 1; i < n; i++) {
+    if (goals[i] !== goals[i - 1]) {
+      upper.push(`${xs[i].toFixed(1)},${toY(goals[i - 1] + tolerance).toFixed(1)}`);
+      upper.push(`${xs[i].toFixed(1)},${toY(goals[i] + tolerance).toFixed(1)}`);
+    }
+  }
+  upper.push(`${endX.toFixed(1)},${toY(goals[n - 1] + tolerance).toFixed(1)}`);
+
+  const lower: string[] = [`${endX.toFixed(1)},${toY(goals[n - 1] - tolerance).toFixed(1)}`];
+  for (let i = n - 1; i >= 1; i--) {
+    if (goals[i] !== goals[i - 1]) {
+      lower.push(`${xs[i].toFixed(1)},${toY(goals[i] - tolerance).toFixed(1)}`);
+      lower.push(`${xs[i].toFixed(1)},${toY(goals[i - 1] - tolerance).toFixed(1)}`);
+    }
+  }
+  lower.push(`${xs[0].toFixed(1)},${toY(goals[0] - tolerance).toFixed(1)}`);
+
+  return [...upper, ...lower].join(" ");
+}
+
+export function buildSteppedLinePath(
+  xs: number[],
+  goals: number[],
+  toY: (v: number) => number,
+  rightEdgeX?: number
+): string {
+  const n = Math.min(xs.length, goals.length);
+  if (n === 0) return "";
+  if (n === 1) {
+    const y = toY(goals[0]).toFixed(1);
+    return `M ${(xs[0] - 8).toFixed(1)} ${y} H ${(xs[0] + 8).toFixed(1)}`;
+  }
+
+  const endX = rightEdgeX ?? xs[n - 1];
+  let prevY = toY(goals[0]);
+  let d = `M ${xs[0].toFixed(1)} ${prevY.toFixed(1)}`;
+  for (let i = 1; i < n; i++) {
+    const y = toY(goals[i]);
+    if (Math.abs(y - prevY) > 0.1) {
+      d += ` H ${xs[i].toFixed(1)} V ${y.toFixed(1)}`;
+      prevY = y;
+    }
+  }
+  d += ` H ${endX.toFixed(1)}`;
+  return d;
+}

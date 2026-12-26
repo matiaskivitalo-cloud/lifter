@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { computeDateTicks, computeNiceYAxis } from "../chart-axes";
+import {
+  buildSteppedBandPolygon,
+  buildSteppedLinePath,
+  computeDateTicks,
+  computeNiceYAxis,
+  computeRollingTrend,
+} from "../chart-axes";
 
 function buildDailyDates(startIso: string, count: number): string[] {
   const [y, m, d] = startIso.split("-").map(Number);
@@ -101,5 +107,26 @@ describe("chart-axes helpers", () => {
     assert.equal(ticks.some((t) => t.isMonthStart), false);
     assert.equal(ticks[0].label, "10 12");
     assert.equal(ticks[ticks.length - 1].label, "18 12");
+  });
+
+  it("computes rolling trend averages cleanly", () => {
+    assert.deepEqual(computeRollingTrend([], 3), []);
+    assert.deepEqual(computeRollingTrend([10, 20, 30, 40], 2), [10, 15, 25, 35]);
+    assert.deepEqual(computeRollingTrend([100, 200, 300], 3), [100, 150, 200]);
+  });
+
+  it("builds stepped band polygons and line paths for constant and changing goals", () => {
+    const toY = (v: number) => 100 - v;
+    const constBand = buildSteppedBandPolygon([0, 50, 100], [50, 50, 50], 10, toY);
+    assert.equal(constBand, "0.0,40.0 100.0,40.0 100.0,60.0 0.0,60.0");
+
+    const steppedBand = buildSteppedBandPolygon([0, 50, 100], [50, 30, 30], 5, toY);
+    assert.equal(
+      steppedBand,
+      "0.0,45.0 50.0,45.0 50.0,65.0 100.0,65.0 100.0,75.0 50.0,75.0 50.0,55.0 0.0,55.0"
+    );
+
+    const steppedLine = buildSteppedLinePath([0, 50, 100], [50, 30, 30], toY);
+    assert.equal(steppedLine, "M 0.0 50.0 H 50.0 V 70.0 H 100.0");
   });
 });

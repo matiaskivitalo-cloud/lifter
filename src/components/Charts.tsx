@@ -1,7 +1,14 @@
 "use client";
 
 import { useId, useState } from "react";
-import { computeDateTicks, computeNiceYAxis, type DateAxisTick } from "@/lib/chart-axes";
+import {
+  buildSteppedBandPolygon,
+  buildSteppedLinePath,
+  computeDateTicks,
+  computeNiceYAxis,
+  computeRollingTrend,
+  type DateAxisTick,
+} from "@/lib/chart-axes";
 import { formatDisplayDate } from "@/lib/nutrients";
 
 function DateAxisTicks({
@@ -241,6 +248,8 @@ export function LineTrendChart({
   height = 176,
   goal,
   goalLabel,
+  bandTolerance,
+  showTrend = false,
   preferredStep,
   formatTick,
   formatValue,
@@ -252,6 +261,8 @@ export function LineTrendChart({
   height?: number;
   goal?: number;
   goalLabel?: string;
+  bandTolerance?: number;
+  showTrend?: boolean;
   preferredStep?: number;
   formatTick?: (v: number) => string;
   formatValue?: (v: number) => string;
@@ -275,8 +286,18 @@ export function LineTrendChart({
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
 
+  const useRolling = showTrend && data.length >= 4;
+  const trendWin = data.length > 14 ? 7 : 3;
+  const trendVals = useRolling ? computeRollingTrend(data.map((d) => d.value), trendWin) : [];
+
   const allValues = data.map((d) => d.value);
-  if (goal !== undefined) allValues.push(goal);
+  if (goal !== undefined) {
+    if (bandTolerance && bandTolerance > 0) {
+      allValues.push(goal - bandTolerance, goal + bandTolerance);
+    } else {
+      allValues.push(goal);
+    }
+  }
   const rawMin = Math.min(...allValues);
   const rawMax = Math.max(...allValues);
   const yAxis = computeNiceYAxis(rawMin, rawMax, {
@@ -287,22 +308,30 @@ export function LineTrendChart({
   const min = yAxis.min;
   const max = yAxis.max;
   const range = max - min || 1;
+  const toY = (v: number) => padT + (1 - (v - min) / range) * innerH;
 
   const pts = data.map((d, i) => ({
     x: data.length === 1 ? padL + innerW / 2 : padL + (i / (data.length - 1)) * innerW,
-    y: padT + (1 - (d.value - min) / range) * innerH,
+    y: toY(d.value),
     ...d,
   }));
+  const xs = pts.map((p) => p.x);
 
-  const lineD = buildSmoothPath(pts);
+  const trendPts = useRolling ? trendVals.map((v, i) => ({ x: xs[i], y: toY(v) })) : [];
+  const lineD = buildSmoothPath(useRolling ? trendPts : pts);
   const areaD =
-    pts.length > 1
+    !useRolling && pts.length > 1
       ? `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`
       : "";
 
   const displayIdx = activeIdx !== null && activeIdx < pts.length ? activeIdx : pts.length - 1;
   const activePt = pts[displayIdx];
-  const goalY = goal !== undefined ? padT + (1 - (goal - min) / range) * innerH : null;
+  const activeMarkerPt = useRolling ? trendPts[displayIdx] : activePt;
+  const goalY = goal !== undefined ? toY(goal) : null;
+  const bandPoly =
+    goal !== undefined && bandTolerance && bandTolerance > 0
+      ? buildSteppedBandPolygon(xs, data.map(() => goal), bandTolerance, toY, w - padR)
+      : null;
 
   const tickLabel = (v: number) =>
     formatTick
@@ -315,7 +344,7 @@ export function LineTrendChart({
 
   const dateTicks = computeDateTicks(
     data.map((d) => d.label),
-    pts.map((p) => p.x),
+    xs,
     { padL, rightX: w - padR }
   );
 
@@ -328,6 +357,11 @@ export function LineTrendChart({
         </span>
         <span className="tabular-nums font-bold" style={{ color }}>
           {fmt(activePt.value)}
+          {useRolling ? (
+            <span className="font-normal ml-1.5" style={{ color: "var(--muted)" }}>
+              • {trendWin}d trend {fmt(trendVals[displayIdx])}
+            </span>
+          ) : null}
           {activePt.detail ? (
             <span className="font-normal ml-1.5" style={{ color: "var(--muted)" }}>
               {activePt.detail}
@@ -340,8 +374,8 @@ export function LineTrendChart({
         width="100%"
         viewBox={`0 0 ${w} ${height}`}
         className="overflow-visible touch-none"
-        onPointerMove={(e) => setActiveIdx(nearestIndex(e, w, pts.map((p) => p.x)))}
-        onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, pts.map((p) => p.x)))}
+        onPointerMove={(e) => setActiveIdx(nearestIndex(e, w, xs))}
+        onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, xs))}
         onPointerLeave={() => setActiveIdx(null)}
       >
         <defs>
@@ -353,7 +387,7 @@ export function LineTrendChart({
 
         {/* Gridlines */}
         {yAxis.ticks.map((v, i) => {
-          const y = padT + (1 - (v - min) / range) * innerH;
+          const y = toY(v);
           return (
             <g key={v}>
               <line
@@ -381,6 +415,9 @@ export function LineTrendChart({
 
         <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
+        {/* Optional target tolerance band */}
+        {bandPoly && <polygon points={bandPoly} fill="var(--status-ok)" fillOpacity="0.14" />}
+
         {/* Optional reference/goal line */}
         {goalY !== null && (
           <g>
@@ -390,9 +427,9 @@ export function LineTrendChart({
               x2={w - padR}
               y2={goalY}
               stroke="var(--status-ok)"
-              strokeWidth="1.25"
+              strokeWidth="1.4"
               strokeDasharray="4 4"
-              strokeOpacity="0.85"
+              strokeOpacity="0.9"
             />
             {goalLabel && (
               <text
@@ -409,8 +446,26 @@ export function LineTrendChart({
           </g>
         )}
 
-        {/* Gradient area */}
+        {/* Gradient area (only for non-rolling sparse curves) */}
         {areaD && <path d={areaD} fill={`url(#${gradId})`} />}
+
+        {/* Daily dots (behind bold rolling trend curve) */}
+        {useRolling &&
+          pts.map((p, i) => {
+            const isActive = i === displayIdx;
+            return (
+              <circle
+                key={i}
+                cx={p.x}
+                cy={p.y}
+                r={isActive ? 4.4 : 2.3}
+                fill={isActive ? "var(--status-low)" : "var(--muted)"}
+                fillOpacity={isActive ? 1 : 0.45}
+              >
+                <title>{`${formatDisplayDate(p.label)}: ${fmt(p.value)}`}</title>
+              </circle>
+            );
+          })}
 
         {/* Smooth line */}
         {pts.length > 1 && (
@@ -418,7 +473,7 @@ export function LineTrendChart({
             d={lineD}
             fill="none"
             stroke={color}
-            strokeWidth="2.4"
+            strokeWidth={useRolling ? "2.8" : "2.4"}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -426,44 +481,49 @@ export function LineTrendChart({
 
         {/* Active crosshair */}
         <line
-          x1={activePt.x}
+          x1={activeMarkerPt.x}
           y1={padT}
-          x2={activePt.x}
+          x2={activeMarkerPt.x}
           y2={padT + innerH}
           stroke={color}
-          strokeOpacity={activeIdx !== null ? 0.4 : 0}
+          strokeOpacity={activeIdx !== null ? 0.35 : 0}
           strokeDasharray="3 3"
         />
 
         {/* Points */}
-        {pts.map((p, i) => {
-          const isActive = i === displayIdx;
-          const showDot = pts.length <= 16 || isActive || i === 0 || i === pts.length - 1;
-          if (!showDot) return null;
-          return (
-            <g key={i}>
-              {isActive && (
+        {useRolling ? (
+          <circle
+            cx={activeMarkerPt.x}
+            cy={activeMarkerPt.y}
+            r="4.5"
+            fill="var(--card)"
+            stroke={color}
+            strokeWidth="2.4"
+          />
+        ) : (
+          pts.map((p, i) => {
+            const isActive = i === displayIdx;
+            const showDot = pts.length <= 16 || isActive || i === 0 || i === pts.length - 1;
+            if (!showDot) return null;
+            return (
+              <g key={i}>
+                {isActive && (
+                  <circle cx={p.x} cy={p.y} r="6.5" fill={color} fillOpacity="0.18" />
+                )}
                 <circle
                   cx={p.x}
                   cy={p.y}
-                  r="6.5"
-                  fill={color}
-                  fillOpacity="0.18"
-                />
-              )}
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r={isActive ? 4 : 2.6}
-                fill={isActive ? color : "var(--card)"}
-                stroke={color}
-                strokeWidth="1.8"
-              >
-                <title>{`${formatDisplayDate(p.label)}: ${fmt(p.value)}`}</title>
-              </circle>
-            </g>
-          );
-        })}
+                  r={isActive ? 4 : 2.6}
+                  fill={isActive ? color : "var(--card)"}
+                  stroke={color}
+                  strokeWidth="1.8"
+                >
+                  <title>{`${formatDisplayDate(p.label)}: ${fmt(p.value)}`}</title>
+                </circle>
+              </g>
+            );
+          })
+        )}
       </svg>
     </div>
   );
@@ -591,22 +651,12 @@ export function DualWeightChart({
 
         {areaD && <path d={areaD} fill={`url(#${gradId})`} />}
 
-        {rawPts.length > 1 && (
-          <polyline
-            fill="none"
-            stroke="var(--muted)"
-            strokeOpacity="0.38"
-            strokeWidth="1.2"
-            points={rawPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}
-          />
-        )}
-
         {avgPts.length > 1 && (
           <path
             d={avgLineD}
             fill="none"
             stroke="var(--primary)"
-            strokeWidth="2.5"
+            strokeWidth="2.8"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -619,7 +669,7 @@ export function DualWeightChart({
           x2={activeAvgPt.x}
           y2={padT + innerH}
           stroke="var(--primary)"
-          strokeOpacity={activeIdx !== null ? 0.4 : 0}
+          strokeOpacity={activeIdx !== null ? 0.35 : 0}
           strokeDasharray="3 3"
         />
 
@@ -628,9 +678,9 @@ export function DualWeightChart({
             key={i}
             cx={p.x}
             cy={p.y}
-            r={i === displayIdx ? 3.5 : 2.1}
+            r={i === displayIdx ? 4.2 : 2.3}
             fill={i === displayIdx ? "var(--status-low)" : "var(--muted)"}
-            fillOpacity={i === displayIdx ? 1 : 0.65}
+            fillOpacity={i === displayIdx ? 1 : 0.48}
           >
             <title>{`${formatDisplayDate(data[i].date)}: ${data[i].value} kg (7d avg ${data[i].avg} kg)`}</title>
           </circle>
@@ -639,21 +689,16 @@ export function DualWeightChart({
         <circle
           cx={activeAvgPt.x}
           cy={activeAvgPt.y}
-          r="6"
-          fill="var(--primary)"
-          fillOpacity="0.18"
-        />
-        <circle
-          cx={activeAvgPt.x}
-          cy={activeAvgPt.y}
-          r="3.6"
-          fill="var(--primary)"
+          r="4.5"
+          fill="var(--card)"
+          stroke="var(--primary)"
+          strokeWidth="2.4"
         />
         {activeIdx !== null && (
           <circle
             cx={activeRawPt.x}
             cy={activeRawPt.y}
-            r="3.8"
+            r="4.4"
             fill="none"
             stroke="var(--status-low)"
             strokeWidth="1.6"
@@ -664,57 +709,11 @@ export function DualWeightChart({
   );
 }
 
-function computeBarLayout(count: number, padL: number, innerW: number) {
-  if (count <= 0) return { barW: 0, gap: 0, startX: padL };
-  if (count <= 12) {
-    const slotW = innerW / count;
-    const barW = Math.min(30, slotW * 0.68);
-    const gap = Math.min(8, Math.max(2, slotW - barW));
-    const totalW = count * barW + (count - 1) * gap;
-    return { barW, gap, startX: padL + (innerW - totalW) / 2 };
-  }
-  const slotW = innerW / count;
-  const gap =
-    count > 60
-      ? Math.min(0.9, slotW * 0.25)
-      : count > 25
-      ? Math.min(1.6, slotW * 0.28)
-      : Math.min(3, slotW * 0.3);
-  const barW = Math.max(0.8, slotW - gap);
-  const totalW = count * barW + (count - 1) * gap;
-  return { barW, gap, startX: padL + (innerW - totalW) / 2 };
-}
-
-function buildSteppedGoalPath(
-  goals: number[],
-  startX: number,
-  barW: number,
-  gap: number,
-  toY: (g: number) => number
-): string {
-  if (goals.length === 0) return "";
-  let d = "";
-  let prevY = toY(goals[0]);
-  d += `M ${startX.toFixed(1)} ${prevY.toFixed(1)}`;
-  for (let i = 0; i < goals.length; i++) {
-    const y = toY(goals[i]);
-    const xEnd =
-      i === goals.length - 1
-        ? startX + i * (barW + gap) + barW
-        : startX + (i + 1) * (barW + gap);
-    if (i > 0 && Math.abs(y - prevY) > 0.1) {
-      d += ` V ${y.toFixed(1)}`;
-    }
-    d += ` H ${xEnd.toFixed(1)}`;
-    prevY = y;
-  }
-  return d;
-}
-
 export function CalorieBarChart({
   data,
   goal,
-  height = 184,
+  height = 188,
+  bandTolerance = 120,
 }: {
   data: Array<{
     date: string;
@@ -726,6 +725,7 @@ export function CalorieBarChart({
   }>;
   goal: number;
   height?: number;
+  bandTolerance?: number;
 }) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
@@ -746,31 +746,38 @@ export function CalorieBarChart({
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
   const dayGoals = data.map((d) => d.goal ?? goal);
-  const rawMax =
-    Math.max(
-      ...data.map((d, i) => Math.max(d.calories, dayGoals[i])),
-      1
-    ) * 1.03;
-  const yAxis = computeNiceYAxis(0, rawMax, {
-    zeroBased: true,
+  const trendWin = data.length > 14 ? 7 : 3;
+  const trend = computeRollingTrend(data.map((d) => d.calories), trendWin);
+
+  const allVals = data.flatMap((d, i) => [
+    d.calories,
+    dayGoals[i] - bandTolerance,
+    dayGoals[i] + bandTolerance,
+  ]);
+  const yAxis = computeNiceYAxis(Math.min(...allVals), Math.max(...allVals), {
+    zeroBased: false,
     preferredStep: 500,
     maxTicks: 8,
   });
-  const maxVal = yAxis.max;
-  const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
-  const toY = (v: number) => padT + (1 - v / maxVal) * innerH;
-  const goalPath = buildSteppedGoalPath(dayGoals, startX, barW, gap, toY);
-  const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
+  const toY = (v: number) =>
+    padT + (1 - (v - yAxis.min) / (yAxis.max - yAxis.min || 1)) * innerH;
+  const xs = data.map((_, i) =>
+    data.length === 1 ? padL + innerW / 2 : padL + (i / (data.length - 1)) * innerW
+  );
+  const bandPoly = buildSteppedBandPolygon(xs, dayGoals, bandTolerance, toY, w - padR);
+  const goalPath = buildSteppedLinePath(xs, dayGoals, toY, w - padR);
+  const trendPts = trend.map((v, i) => ({ x: xs[i], y: toY(v) }));
+  const trendPath = buildSmoothPath(trendPts);
   const dateTicks = computeDateTicks(
     data.map((d) => d.date),
-    centers,
+    xs,
     { padL, rightX: w - padR }
   );
 
   const displayIdx = activeIdx !== null && activeIdx < data.length ? activeIdx : data.length - 1;
   const activeD = data[displayIdx];
   const activeGoal = dayGoals[displayIdx];
-  const isOver = activeD.calories > activeGoal;
+  const isOver = activeD.calories > activeGoal + bandTolerance;
 
   return (
     <div className="space-y-1.5">
@@ -783,9 +790,12 @@ export function CalorieBarChart({
           <strong style={{ color: isOver ? "var(--status-low)" : "var(--text)" }}>
             {activeD.calories.toLocaleString()} / {Math.round(activeGoal).toLocaleString()} kcal
           </strong>
+          <span className="ml-1.5 text-[10px]" style={{ color: "var(--muted)" }}>
+            • {trendWin}d trend {Math.round(trend[displayIdx]).toLocaleString()}
+          </span>
           {activeD.protein !== undefined && (
             <span className="ml-1.5 text-[10px]" style={{ color: "var(--muted)" }}>
-              P {activeD.protein} • C {activeD.carbs ?? 0} • F {activeD.fat ?? 0}
+              • P {activeD.protein} • C {activeD.carbs ?? 0} • F {activeD.fat ?? 0}
             </span>
           )}
         </span>
@@ -795,8 +805,8 @@ export function CalorieBarChart({
         width="100%"
         viewBox={`0 0 ${w} ${height}`}
         className="touch-none"
-        onPointerMove={(e) => setActiveIdx(nearestIndex(e, w, centers))}
-        onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, centers))}
+        onPointerMove={(e) => setActiveIdx(nearestIndex(e, w, xs))}
+        onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, xs))}
         onPointerLeave={() => setActiveIdx(null)}
       >
         {yAxis.ticks.map((v, i) => {
@@ -828,35 +838,67 @@ export function CalorieBarChart({
 
         <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
-        {data.map((d, i) => {
-          const bh = Math.max(2, (d.calories / maxVal) * innerH);
-          const x = startX + i * (barW + gap);
-          const y = padT + innerH - bh;
-          const overGoal = d.calories > dayGoals[i];
-          const isSelected = activeIdx === null || i === activeIdx;
-          return (
-            <rect
-              key={d.date}
-              x={x}
-              y={y}
-              width={barW}
-              height={bh}
-              rx={Math.min(3, barW / 2)}
-              fill={overGoal ? "var(--status-low)" : "var(--primary)"}
-              opacity={isSelected ? (i === activeIdx ? 1 : 0.85) : 0.35}
-            >
-              <title>{`${formatDisplayDate(d.date)}: ${d.calories} / ${Math.round(dayGoals[i])} kcal`}</title>
-            </rect>
-          );
-        })}
+        {/* Shaded target tolerance band */}
+        <polygon points={bandPoly} fill="var(--status-ok)" fillOpacity="0.14" />
 
         {/* Stepped dashed goal line (changes only affect dates after change) */}
         <path
           d={goalPath}
           fill="none"
           stroke="var(--status-ok)"
-          strokeWidth="1.7"
+          strokeWidth="1.5"
           strokeDasharray="4 4"
+        />
+
+        {/* Daily calorie dots */}
+        {data.map((d, i) => {
+          const isActive = i === displayIdx;
+          const overBand = d.calories > dayGoals[i] + bandTolerance;
+          return (
+            <circle
+              key={d.date}
+              cx={xs[i]}
+              cy={toY(d.calories)}
+              r={isActive ? 4.4 : 2.3}
+              fill={overBand ? "var(--status-low)" : "var(--muted)"}
+              fillOpacity={isActive ? 1 : 0.52}
+            >
+              <title>{`${formatDisplayDate(d.date)}: ${d.calories} / ${Math.round(dayGoals[i])} kcal`}</title>
+            </circle>
+          );
+        })}
+
+        {/* Bold rolling trend curve */}
+        {trendPts.length > 1 && (
+          <path
+            d={trendPath}
+            fill="none"
+            stroke="var(--primary)"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Active scrub crosshair */}
+        <line
+          x1={xs[displayIdx]}
+          y1={padT}
+          x2={xs[displayIdx]}
+          y2={padT + innerH}
+          stroke="var(--primary)"
+          strokeOpacity={activeIdx !== null ? 0.35 : 0}
+          strokeDasharray="3 3"
+        />
+
+        {/* Active trend ring */}
+        <circle
+          cx={xs[displayIdx]}
+          cy={trendPts[displayIdx].y}
+          r="4.5"
+          fill="var(--card)"
+          stroke="var(--primary)"
+          strokeWidth="2.4"
         />
       </svg>
     </div>
@@ -867,9 +909,9 @@ export function MetricBarChart({
   data,
   goal,
   unit = "",
-  barColor = "var(--status-low)",
   goalMetColor = "var(--status-ok)",
   height = 176,
+  bandTolerance,
   formatValue,
   emptyMessage = "No activity data synced for this period.",
 }: {
@@ -879,6 +921,7 @@ export function MetricBarChart({
   barColor?: string;
   goalMetColor?: string;
   height?: number;
+  bandTolerance?: number;
   formatValue?: (v: number) => string;
   emptyMessage?: string;
 }) {
@@ -899,26 +942,38 @@ export function MetricBarChart({
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
   const dayGoals = data.map((d) => d.goal ?? goal);
-  const rawMax =
-    Math.max(
-      ...data.map((d, i) => Math.max(d.value, dayGoals[i] ?? 0)),
-      1
-    ) * 1.03;
-  const yAxis = computeNiceYAxis(0, rawMax, {
-    zeroBased: true,
+  const hasGoals = dayGoals.every((g): g is number => g !== undefined);
+  const tol = bandTolerance ?? (goal ? Math.round(goal * 0.1) : 0);
+  const trendWin = data.length > 14 ? 7 : 3;
+  const trend = computeRollingTrend(data.map((d) => d.value), trendWin);
+
+  const allVals = data.flatMap((d, i) => {
+    const g = dayGoals[i];
+    if (g !== undefined && tol > 0) return [d.value, g - tol, g + tol];
+    if (g !== undefined) return [d.value, g];
+    return [d.value];
+  });
+  const yAxis = computeNiceYAxis(Math.min(...allVals), Math.max(...allVals), {
+    zeroBased: false,
     maxTicks: 7,
   });
-  const maxVal = yAxis.max;
-  const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
-  const toY = (v: number) => padT + (1 - v / maxVal) * innerH;
-  const hasGoals = dayGoals.every((g): g is number => g !== undefined);
+  const toY = (v: number) =>
+    padT + (1 - (v - yAxis.min) / (yAxis.max - yAxis.min || 1)) * innerH;
+  const xs = data.map((_, i) =>
+    data.length === 1 ? padL + innerW / 2 : padL + (i / (data.length - 1)) * innerW
+  );
+  const bandPoly =
+    hasGoals && tol > 0
+      ? buildSteppedBandPolygon(xs, dayGoals as number[], tol, toY, w - padR)
+      : null;
   const goalPath = hasGoals
-    ? buildSteppedGoalPath(dayGoals as number[], startX, barW, gap, toY)
+    ? buildSteppedLinePath(xs, dayGoals as number[], toY, w - padR)
     : null;
-  const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
+  const trendPts = trend.map((v, i) => ({ x: xs[i], y: toY(v) }));
+  const trendPath = buildSmoothPath(trendPts);
   const dateTicks = computeDateTicks(
     data.map((d) => d.date),
-    centers,
+    xs,
     { padL, rightX: w - padR }
   );
 
@@ -932,7 +987,7 @@ export function MetricBarChart({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2 px-1 text-[11px] min-h-[18px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] min-h-[18px]">
         <span className="tabular-nums font-medium" style={{ color: "var(--muted)" }}>
           {formatDisplayDate(activeD.date)}
           {activeIdx === null ? " • latest" : ""}
@@ -947,6 +1002,9 @@ export function MetricBarChart({
               / {Math.round(activeGoal).toLocaleString()}
             </span>
           ) : null}
+          <span className="font-normal text-[10px] ml-1.5" style={{ color: "var(--muted)" }}>
+            • {trendWin}d trend {Math.round(trend[displayIdx]).toLocaleString()}
+          </span>
         </span>
       </div>
 
@@ -954,8 +1012,8 @@ export function MetricBarChart({
         width="100%"
         viewBox={`0 0 ${w} ${height}`}
         className="touch-none"
-        onPointerMove={(e) => setActiveIdx(nearestIndex(e, w, centers))}
-        onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, centers))}
+        onPointerMove={(e) => setActiveIdx(nearestIndex(e, w, xs))}
+        onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, xs))}
         onPointerLeave={() => setActiveIdx(null)}
       >
         {yAxis.ticks.map((v, i) => {
@@ -987,28 +1045,7 @@ export function MetricBarChart({
 
         <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
-        {data.map((d, i) => {
-          const bh = Math.max(2, (d.value / maxVal) * innerH);
-          const x = startX + i * (barW + gap);
-          const y = padT + innerH - bh;
-          const g = dayGoals[i];
-          const hit = g !== undefined && d.value >= g;
-          const isSelected = activeIdx === null || i === activeIdx;
-          return (
-            <rect
-              key={d.date}
-              x={x}
-              y={y}
-              width={barW}
-              height={bh}
-              rx={Math.min(3, barW / 2)}
-              fill={hit ? goalMetColor : barColor}
-              opacity={isSelected ? (i === activeIdx ? 1 : 0.85) : 0.32}
-            >
-              <title>{`${formatDisplayDate(d.date)}: ${fmt(d.value)}`}</title>
-            </rect>
-          );
-        })}
+        {bandPoly && <polygon points={bandPoly} fill={goalMetColor} fillOpacity="0.14" />}
 
         {goalPath && (
           <path
@@ -1020,6 +1057,54 @@ export function MetricBarChart({
             strokeOpacity="0.9"
           />
         )}
+
+        {data.map((d, i) => {
+          const g = dayGoals[i];
+          const hit = g !== undefined && d.value >= g;
+          const isActive = i === displayIdx;
+          return (
+            <circle
+              key={d.date}
+              cx={xs[i]}
+              cy={toY(d.value)}
+              r={isActive ? 4.4 : 2.3}
+              fill={hit ? goalMetColor : "var(--muted)"}
+              fillOpacity={isActive ? 1 : hit ? 0.72 : 0.45}
+            >
+              <title>{`${formatDisplayDate(d.date)}: ${fmt(d.value)}`}</title>
+            </circle>
+          );
+        })}
+
+        {trendPts.length > 1 && (
+          <path
+            d={trendPath}
+            fill="none"
+            stroke="var(--primary)"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        <line
+          x1={xs[displayIdx]}
+          y1={padT}
+          x2={xs[displayIdx]}
+          y2={padT + innerH}
+          stroke="var(--primary)"
+          strokeOpacity={activeIdx !== null ? 0.35 : 0}
+          strokeDasharray="3 3"
+        />
+
+        <circle
+          cx={xs[displayIdx]}
+          cy={trendPts[displayIdx].y}
+          r="4.5"
+          fill="var(--card)"
+          stroke="var(--primary)"
+          strokeWidth="2.4"
+        />
       </svg>
     </div>
   );
@@ -1032,6 +1117,7 @@ export function StackedBurnChart({
   data: Array<{ date: string; basalKcal: number; activeKcal: number; totalKcal: number }>;
   height?: number;
 }) {
+  const gradId = useId();
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
   if (data.length === 0) {
@@ -1050,20 +1136,28 @@ export function StackedBurnChart({
   const padB = 24;
   const innerW = w - padL - padR;
   const innerH = height - padT - padB;
-  const rawMax =
-    Math.max(...data.map((d) => Math.max(d.totalKcal, d.basalKcal + d.activeKcal)), 1) * 1.03;
-  const yAxis = computeNiceYAxis(0, rawMax, {
-    zeroBased: true,
+  const totals = data.map((d) => Math.max(d.totalKcal, d.basalKcal + d.activeKcal));
+  const trendWin = data.length > 14 ? 7 : 3;
+  const totalTrend = computeRollingTrend(totals, trendWin);
+  const yAxis = computeNiceYAxis(Math.min(...totals), Math.max(...totals), {
+    zeroBased: false,
     preferredStep: 500,
     maxTicks: 8,
   });
-  const maxVal = yAxis.max;
-  const { barW, gap, startX } = computeBarLayout(data.length, padL, innerW);
-  const toY = (v: number) => padT + (1 - v / maxVal) * innerH;
-  const centers = data.map((_, i) => startX + i * (barW + gap) + barW / 2);
+  const toY = (v: number) =>
+    padT + (1 - (v - yAxis.min) / (yAxis.max - yAxis.min || 1)) * innerH;
+  const xs = data.map((_, i) =>
+    data.length === 1 ? padL + innerW / 2 : padL + (i / (data.length - 1)) * innerW
+  );
+  const trendPts = totalTrend.map((v, i) => ({ x: xs[i], y: toY(v) }));
+  const trendPath = buildSmoothPath(trendPts);
+  const areaD =
+    trendPts.length > 1
+      ? `${trendPath} L ${trendPts[trendPts.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${trendPts[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`
+      : "";
   const dateTicks = computeDateTicks(
     data.map((d) => d.date),
-    centers,
+    xs,
     { padL, rightX: w - padR }
   );
 
@@ -1080,6 +1174,7 @@ export function StackedBurnChart({
         <span className="tabular-nums">
           <strong>{Math.round(activeD.totalKcal).toLocaleString()} kcal</strong>
           <span className="ml-1.5 text-[10px]" style={{ color: "var(--muted)" }}>
+            • {trendWin}d trend {Math.round(totalTrend[displayIdx]).toLocaleString()} •{" "}
             <span style={{ color: "#38BDF8" }}>●</span> {Math.round(activeD.activeKcal)} act •{" "}
             {Math.round(activeD.basalKcal)} basal
           </span>
@@ -1090,10 +1185,17 @@ export function StackedBurnChart({
         width="100%"
         viewBox={`0 0 ${w} ${height}`}
         className="touch-none"
-        onPointerMove={(e) => setActiveIdx(nearestIndex(e, w, centers))}
-        onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, centers))}
+        onPointerMove={(e) => setActiveIdx(nearestIndex(e, w, xs))}
+        onPointerDown={(e) => setActiveIdx(nearestIndex(e, w, xs))}
         onPointerLeave={() => setActiveIdx(null)}
       >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.01" />
+          </linearGradient>
+        </defs>
+
         {yAxis.ticks.map((v, i) => {
           const y = toY(v);
           return (
@@ -1123,38 +1225,53 @@ export function StackedBurnChart({
 
         <DateAxisTicks ticks={dateTicks} padT={padT} innerH={innerH} height={height} />
 
+        {areaD && <path d={areaD} fill={`url(#${gradId})`} />}
+
         {data.map((d, i) => {
-          const x = startX + i * (barW + gap);
-          const basal = Math.max(0, d.basalKcal);
-          const active = Math.max(0, d.activeKcal);
-          const basalH = (basal / maxVal) * innerH;
-          const activeH = (active / maxVal) * innerH;
-          const basalY = padT + innerH - basalH;
-          const activeY = basalY - activeH;
-          const opacity = activeIdx === null ? 0.88 : i === activeIdx ? 1 : 0.32;
+          const isActive = i === displayIdx;
           return (
-            <g key={d.date} opacity={opacity}>
-              <rect
-                x={x}
-                y={basalY}
-                width={barW}
-                height={Math.max(1, basalH)}
-                rx={1.5}
-                fill="var(--muted)"
-                fillOpacity="0.5"
-              />
-              <rect
-                x={x}
-                y={activeY}
-                width={barW}
-                height={Math.max(1, activeH)}
-                rx={Math.min(3, barW / 2)}
-                fill="#38BDF8"
-              />
-              <title>{`${formatDisplayDate(d.date)}: ${Math.round(d.totalKcal)} kcal (${Math.round(active)} active + ${Math.round(basal)} basal)`}</title>
-            </g>
+            <circle
+              key={d.date}
+              cx={xs[i]}
+              cy={toY(totals[i])}
+              r={isActive ? 4.4 : 2.3}
+              fill="#38BDF8"
+              fillOpacity={isActive ? 1 : 0.45}
+            >
+              <title>{`${formatDisplayDate(d.date)}: ${Math.round(d.totalKcal)} kcal (${Math.round(d.activeKcal)} active + ${Math.round(d.basalKcal)} basal)`}</title>
+            </circle>
           );
         })}
+
+        {trendPts.length > 1 && (
+          <path
+            d={trendPath}
+            fill="none"
+            stroke="#38BDF8"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        <line
+          x1={xs[displayIdx]}
+          y1={padT}
+          x2={xs[displayIdx]}
+          y2={padT + innerH}
+          stroke="#38BDF8"
+          strokeOpacity={activeIdx !== null ? 0.35 : 0}
+          strokeDasharray="3 3"
+        />
+
+        <circle
+          cx={xs[displayIdx]}
+          cy={trendPts[displayIdx].y}
+          r="4.5"
+          fill="var(--card)"
+          stroke="#38BDF8"
+          strokeWidth="2.4"
+        />
       </svg>
     </div>
   );
