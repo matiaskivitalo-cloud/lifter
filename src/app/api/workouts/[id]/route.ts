@@ -91,8 +91,8 @@ async function findPreviousSets(
     : [];
 }
 
-async function loadSessionWithPrevious(id: string) {
-  const session = await prisma.workoutSession.findUnique({
+async function loadSessionOnly(id: string) {
+  return prisma.workoutSession.findUnique({
     where: { id },
     include: {
       exercises: {
@@ -104,16 +104,21 @@ async function loadSessionWithPrevious(id: string) {
       },
     },
   });
+}
+
+async function loadSessionWithPrevious(id: string) {
+  const session = await loadSessionOnly(id);
   if (!session) return null;
 
-  const previousByExercise: Record<string, Array<{ setNumber: number; weightKg: number; reps: number }>> = {};
-  for (const se of session.exercises) {
-    previousByExercise[se.exerciseId] = await findPreviousSets(
-      se.exerciseId,
-      session.id,
-      session.templateId
-    );
-  }
+  const uniqueExerciseIds = [...new Set(session.exercises.map((se) => se.exerciseId))];
+  const entries = await Promise.all(
+    uniqueExerciseIds.map(async (exerciseId) => [
+      exerciseId,
+      await findPreviousSets(exerciseId, session.id, session.templateId),
+    ] as const)
+  );
+  const previousByExercise: Record<string, Array<{ setNumber: number; weightKg: number; reps: number }>> =
+    Object.fromEntries(entries);
 
   return { session, previousByExercise };
 }
@@ -266,8 +271,18 @@ export async function PATCH(
       });
     }
 
-    const updated = await loadSessionWithPrevious(id);
-    return NextResponse.json(updated);
+    const exercisesChanged =
+      p.action === "add_exercise" ||
+      p.action === "remove_exercise" ||
+      p.action === "swap_exercise";
+
+    if (exercisesChanged) {
+      const updated = await loadSessionWithPrevious(id);
+      return NextResponse.json(updated);
+    }
+
+    const session = await loadSessionOnly(id);
+    return NextResponse.json({ session });
   } catch (err) {
     console.error("Workout PATCH error:", err);
     return NextResponse.json({ error: "Failed to update workout." }, { status: 500 });

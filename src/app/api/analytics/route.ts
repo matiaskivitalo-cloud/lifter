@@ -6,6 +6,7 @@ import {
   calculateEstimated1RM,
   calculateMovingAverage,
   calculateWeeklyMuscleVolume,
+  getIsoWeekStart,
   resolveGoalForDate,
 } from "@/lib/analytics";
 
@@ -17,6 +18,9 @@ export async function GET(req: NextRequest) {
 
     const today = todayIsoDate();
     const startDate = shiftIsoDate(today, -rangeDays);
+    const rangeStartDate = new Date(`${startDate}T00:00:00.000Z`);
+    const weekStartDate = getIsoWeekStart();
+    const minSessionDate = rangeStartDate < weekStartDate ? rangeStartDate : weekStartDate;
 
     const [
       profile,
@@ -28,6 +32,7 @@ export async function GET(req: NextRequest) {
       healthMetrics,
       exercises,
       completedSessions,
+      loggedExerciseRows,
     ] = await Promise.all([
         prisma.userProfile.findUnique({
           where: { id: "default" },
@@ -68,7 +73,7 @@ export async function GET(req: NextRequest) {
           select: { id: true, name: true, primaryMuscle: true },
         }),
         prisma.workoutSession.findMany({
-          where: { status: "completed" },
+          where: { status: "completed", completedAt: { gte: minSessionDate } },
           orderBy: { completedAt: "asc" },
           include: {
             exercises: {
@@ -76,10 +81,21 @@ export async function GET(req: NextRequest) {
                 exercise: {
                   select: { id: true, name: true, primaryMuscle: true, secondaryMusclesJson: true },
                 },
-                sets: { orderBy: { setNumber: "asc" } },
+                sets: {
+                  where: { isCompleted: true },
+                  select: { weightKg: true, reps: true, isCompleted: true },
+                },
               },
             },
           },
+        }),
+        prisma.workoutSessionExercise.findMany({
+          where: {
+            session: { status: "completed" },
+            sets: { some: { isCompleted: true, weightKg: { gt: 0 } } },
+          },
+          distinct: ["exerciseId"],
+          select: { exerciseId: true },
         }),
       ]);
 
@@ -167,14 +183,7 @@ export async function GET(req: NextRequest) {
         : null;
 
     // 4. Strength progression for selected exercise (or first logged exercise)
-    const loggedExerciseIds = new Set<string>();
-    for (const s of completedSessions) {
-      for (const se of s.exercises) {
-        if (se.sets.some((st) => st.isCompleted && st.weightKg > 0)) {
-          loggedExerciseIds.add(se.exerciseId);
-        }
-      }
-    }
+    const loggedExerciseIds = new Set<string>(loggedExerciseRows.map((r) => r.exerciseId));
 
     const selectedExerciseId =
       exerciseIdParam ||

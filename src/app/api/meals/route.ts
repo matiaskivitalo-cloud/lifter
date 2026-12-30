@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { parseNutrientsJson, scaleNutrients, todayIsoDate } from "@/lib/nutrients";
+import { parseNutrientsJson, roundNutrient, scaleNutrients, todayIsoDate } from "@/lib/nutrients";
 import { ensureDefaultMealGroups } from "@/lib/meals";
 
 const actionSchema = z.discriminatedUnion("type", [
@@ -40,12 +40,19 @@ const patchSchema = z.discriminatedUnion("type", [
 
 export async function GET(req: NextRequest) {
   const date = req.nextUrl.searchParams.get("date") || todayIsoDate();
-  await ensureDefaultMealGroups(date);
-  const groups = await prisma.mealGroup.findMany({
+  let groups = await prisma.mealGroup.findMany({
     where: { date },
     orderBy: { sortOrder: "asc" },
     include: { entries: { orderBy: { createdAt: "asc" } } },
   });
+  if (groups.length === 0) {
+    await ensureDefaultMealGroups(date);
+    groups = await prisma.mealGroup.findMany({
+      where: { date },
+      orderBy: { sortOrder: "asc" },
+      include: { entries: { orderBy: { createdAt: "asc" } } },
+    });
+  }
   return NextResponse.json({
     date,
     groups: groups.map((g) => ({
@@ -145,7 +152,7 @@ export async function PATCH(req: NextRequest) {
     const ratio = existing.grams > 0 ? parsed.data.grams / existing.grams : 1;
     const rescaled: Record<string, number> = {};
     for (const [k, v] of Object.entries(prevNutrients)) {
-      rescaled[k] = Math.round(v * ratio * 100) / 100;
+      rescaled[k] = roundNutrient(v * ratio);
     }
     const entry = await prisma.foodLogEntry.update({
       where: { id: parsed.data.id },

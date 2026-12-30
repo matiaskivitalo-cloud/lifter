@@ -15,7 +15,7 @@ function getModel(): string {
   return process.env.GEMINI_MODEL || "gemini-helium";
 }
 
-function buildNutrientPropertiesSchema() {
+const NUTRIENT_PROPERTIES_SCHEMA = (() => {
   const props: Record<string, { type: string; description: string }> = {};
   for (const n of NUTRIENT_CATALOG) {
     if (n.category === "custom") continue;
@@ -25,6 +25,51 @@ function buildNutrientPropertiesSchema() {
     };
   }
   return props;
+})();
+
+const FOOD_ESTIMATE_SCHEMA = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      description: "Bilingual name in 'English Name / Suomalainen nimi' format.",
+    },
+    brand: {
+      type: "string",
+      description: "Brand name if applicable/visible, else empty string.",
+    },
+    servingSizeG: { type: "number", description: "Typical serving size in grams (default 100)." },
+    servingLabel: {
+      type: "string",
+      description: "Human label e.g. '1 scoop (30g)' or '100g'.",
+    },
+    notes: {
+      type: "string",
+      description: "Short note about estimation confidence, assumptions, or read vs estimated fields.",
+    },
+    nutrientsPer100g: {
+      type: "object",
+      properties: NUTRIENT_PROPERTIES_SCHEMA,
+      required: ["calories", "protein", "carbs", "fat"],
+    },
+  },
+  required: ["name", "servingSizeG", "servingLabel", "notes", "nutrientsPer100g"],
+};
+
+function parseFoodEstimate(
+  outputText: string | undefined,
+  fallbackName: string,
+  fallbackNote: string
+): GeminiFoodEstimate {
+  const parsed = JSON.parse(outputText || "{}");
+  return {
+    name: String(parsed.name || fallbackName),
+    brand: parsed.brand ? String(parsed.brand) : undefined,
+    servingSizeG: Number(parsed.servingSizeG) > 0 ? Number(parsed.servingSizeG) : 100,
+    servingLabel: String(parsed.servingLabel || "100g"),
+    notes: String(parsed.notes || fallbackNote),
+    nutrientsPer100g: sanitizeNutrients(parsed.nutrientsPer100g),
+  };
 }
 
 function sanitizeNutrients(raw: Record<string, unknown> | undefined): NutrientMap {
@@ -65,27 +110,10 @@ export async function estimateIngredientByName(
   barcode?: string
 ): Promise<GeminiFoodEstimate> {
   const ai = getClient();
-  const schema = {
-    type: "object",
-    properties: {
-      name: { type: "string", description: "Bilingual name in 'English Name / Suomalainen nimi' format." },
-      brand: { type: "string", description: "Brand name if applicable, else empty string." },
-      servingSizeG: { type: "number", description: "Typical serving size in grams." },
-      servingLabel: { type: "string", description: "Human label e.g. '1 scoop (30g)' or '100g'." },
-      notes: { type: "string", description: "Short note about estimation confidence or assumptions." },
-      nutrientsPer100g: {
-        type: "object",
-        properties: buildNutrientPropertiesSchema(),
-        required: ["calories", "protein", "carbs", "fat"],
-      },
-    },
-    required: ["name", "servingSizeG", "servingLabel", "notes", "nutrientsPer100g"],
-  };
-
   const prompt = [
     `Provide a realistic, comprehensive nutrition profile PER 100 GRAMS for: "${name}".`,
     barcode ? `Barcode context (if known): ${barcode}.` : "",
-    "Use standard European/Nordic (NNR) / USDA food composition reference values.",
+    "Use standard Finnish/Nordic (Fineli / NNR 2023) food composition reference values.",
     "Always format the `name` field bilingually as 'English Name / Suomalainen nimi' (e.g., 'Karelian Pie / Karjalanpiirakka').",
     "Include calories (kcal), protein, carbs, fiber, sugars, fat breakdown (saturatedFat, monounsaturatedFat, polyunsaturatedFat, transFat, omega3, omega6, cholesterol in mg), vitamins (A/D/K/B7/B9/B12 in µg; C/E/B1/B2/B3/B5/B6/choline in mg), minerals (selenium/iodine in µg; others in mg), and all 9 essential amino acids in g.",
     "Return strictly valid JSON matching the schema.",
@@ -100,19 +128,11 @@ export async function estimateIngredientByName(
     response_format: {
       type: "text",
       mime_type: "application/json",
-      schema,
+      schema: FOOD_ESTIMATE_SCHEMA,
     },
   });
 
-  const parsed = JSON.parse(interaction.output_text || "{}");
-  return {
-    name: String(parsed.name || name),
-    brand: parsed.brand ? String(parsed.brand) : undefined,
-    servingSizeG: Number(parsed.servingSizeG) > 0 ? Number(parsed.servingSizeG) : 100,
-    servingLabel: String(parsed.servingLabel || "100g"),
-    notes: String(parsed.notes || "Estimated by Gemini."),
-    nutrientsPer100g: sanitizeNutrients(parsed.nutrientsPer100g),
-  };
+  return parseFoodEstimate(interaction.output_text, name, "Estimated by Gemini.");
 }
 
 export async function scanNutritionLabel(
@@ -120,23 +140,6 @@ export async function scanNutritionLabel(
   mimeType: string
 ): Promise<GeminiFoodEstimate> {
   const ai = getClient();
-  const schema = {
-    type: "object",
-    properties: {
-      name: { type: "string", description: "Product name read from package if visible." },
-      brand: { type: "string", description: "Brand name if visible." },
-      servingSizeG: { type: "number", description: "Serving size in grams (default 100)." },
-      servingLabel: { type: "string", description: "Serving label e.g. '100g' or '1 bar (55g)'." },
-      notes: { type: "string", description: "Note what was read directly vs estimated." },
-      nutrientsPer100g: {
-        type: "object",
-        properties: buildNutrientPropertiesSchema(),
-        required: ["calories", "protein", "carbs", "fat"],
-      },
-    },
-    required: ["name", "servingSizeG", "servingLabel", "notes", "nutrientsPer100g"],
-  };
-
   const interaction = await ai.interactions.create({
     model: getModel(),
     store: false,
@@ -159,19 +162,15 @@ export async function scanNutritionLabel(
     response_format: {
       type: "text",
       mime_type: "application/json",
-      schema,
+      schema: FOOD_ESTIMATE_SCHEMA,
     },
   });
 
-  const parsed = JSON.parse(interaction.output_text || "{}");
-  return {
-    name: String(parsed.name || "Scanned Product"),
-    brand: parsed.brand ? String(parsed.brand) : undefined,
-    servingSizeG: Number(parsed.servingSizeG) > 0 ? Number(parsed.servingSizeG) : 100,
-    servingLabel: String(parsed.servingLabel || "100g"),
-    notes: String(parsed.notes || "Extracted from nutrition label photo."),
-    nutrientsPer100g: sanitizeNutrients(parsed.nutrientsPer100g),
-  };
+  return parseFoodEstimate(
+    interaction.output_text,
+    "Scanned Product",
+    "Extracted from nutrition label photo."
+  );
 }
 
 export async function estimatePlatedMeal(
@@ -194,7 +193,7 @@ export async function estimatePlatedMeal(
             estimatedGrams: { type: "number" },
             nutrientsPer100g: {
               type: "object",
-              properties: buildNutrientPropertiesSchema(),
+              properties: NUTRIENT_PROPERTIES_SCHEMA,
               required: ["calories", "protein", "carbs", "fat"],
             },
           },

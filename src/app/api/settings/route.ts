@@ -153,36 +153,35 @@ export async function PUT(req: NextRequest) {
       });
     }
 
-    // Keep macro NutrientTarget RDIs in sync
+    // Keep macro NutrientTarget RDIs in sync in a single transaction
+    const rdiSyncOps = [];
     if (fields.calorieGoal !== undefined) {
-      await prisma.nutrientTarget.updateMany({
-        where: { key: "calories" },
-        data: { rdi: fields.calorieGoal },
-      });
+      rdiSyncOps.push(
+        prisma.nutrientTarget.updateMany({ where: { key: "calories" }, data: { rdi: fields.calorieGoal } })
+      );
     }
     if (fields.proteinGoal !== undefined) {
-      await prisma.nutrientTarget.updateMany({
-        where: { key: "protein" },
-        data: { rdi: fields.proteinGoal },
-      });
+      rdiSyncOps.push(
+        prisma.nutrientTarget.updateMany({ where: { key: "protein" }, data: { rdi: fields.proteinGoal } })
+      );
     }
     if (fields.carbsGoal !== undefined) {
-      await prisma.nutrientTarget.updateMany({
-        where: { key: "carbs" },
-        data: { rdi: fields.carbsGoal },
-      });
+      rdiSyncOps.push(
+        prisma.nutrientTarget.updateMany({ where: { key: "carbs" }, data: { rdi: fields.carbsGoal } })
+      );
     }
     if (fields.fatGoal !== undefined) {
-      await prisma.nutrientTarget.updateMany({
-        where: { key: "fat" },
-        data: { rdi: fields.fatGoal },
-      });
+      rdiSyncOps.push(
+        prisma.nutrientTarget.updateMany({ where: { key: "fat" }, data: { rdi: fields.fatGoal } })
+      );
     }
     if (fields.waterGoalMl !== undefined) {
-      await prisma.nutrientTarget.updateMany({
-        where: { key: "water" },
-        data: { rdi: fields.waterGoalMl },
-      });
+      rdiSyncOps.push(
+        prisma.nutrientTarget.updateMany({ where: { key: "water" }, data: { rdi: fields.waterGoalMl } })
+      );
+    }
+    if (rdiSyncOps.length > 0) {
+      await prisma.$transaction(rdiSyncOps);
     }
 
     return NextResponse.json({ profile });

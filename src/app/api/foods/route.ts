@@ -2,13 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { normalizeSearchText, parseNutrientsJson } from "@/lib/nutrients";
-import { searchOpenFoodFacts, searchUSDA } from "@/lib/food-apis";
+import { searchNordicFoods, searchOpenFoodFacts } from "@/lib/food-apis";
 
 const createFoodSchema = z.object({
   name: z.string().min(1).max(160),
   brand: z.string().max(120).optional().nullable(),
   barcode: z.string().max(64).optional().nullable(),
-  source: z.enum(["seed", "off", "usda", "gemini", "custom"]).optional(),
+  source: z.enum(["seed", "off", "nordic", "skaupat", "usda", "gemini", "custom"]).optional(),
   servingSizeG: z.number().positive().max(5000).optional(),
   servingLabel: z.string().max(80).optional(),
   nutrientsPer100g: z.record(z.string(), z.number().min(0)),
@@ -43,14 +43,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ local, external: [] });
   }
 
-  const [off, usda] = await Promise.all([
+  const [nordic, off] = await Promise.all([
+    searchNordicFoods(q, 6),
     searchOpenFoodFacts(q, 6),
-    searchUSDA(q, 6),
   ]);
 
   return NextResponse.json({
     local,
-    external: [...off, ...usda],
+    external: [...nordic, ...off],
   });
 }
 

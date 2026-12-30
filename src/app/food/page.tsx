@@ -88,6 +88,8 @@ interface SearchFood {
   nutrientsPer100g: Record<string, number>;
 }
 
+const CATALOG_BY_KEY = new Map(NUTRIENT_CATALOG.map((c) => [c.key, c]));
+
 function FoodPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -161,10 +163,7 @@ function FoodPageInner() {
   });
 
   const loadData = useCallback(async (targetDate: string) => {
-    const [dashRes, savedRes] = await Promise.all([
-      fetch(`/api/dashboard?date=${targetDate}`),
-      fetch("/api/saved-meals"),
-    ]);
+    const dashRes = await fetch(`/api/dashboard?date=${targetDate}&scope=nutrition`);
     if (dashRes.ok) {
       const d = await dashRes.json();
       setMealGroups(d.mealGroups || []);
@@ -172,19 +171,25 @@ function FoodPageInner() {
       setRatios(d.ratios || []);
       setQuickLogs(d.quickLogs || []);
       if (d.hydration) setHydration(d.hydration);
-      if (!activeGroupId && d.mealGroups?.[0]?.id) {
-        setActiveGroupId(d.mealGroups[0].id);
-      }
+      setActiveGroupId((prev) => prev || d.mealGroups?.[0]?.id || "");
     }
+  }, []);
+
+  const loadSavedMeals = useCallback(async () => {
+    const savedRes = await fetch("/api/saved-meals");
     if (savedRes.ok) {
       const s = await savedRes.json();
       setSavedMeals(s.savedMeals || []);
     }
-  }, [activeGroupId]);
+  }, []);
 
   useEffect(() => {
     loadData(date);
   }, [date, loadData]);
+
+  useEffect(() => {
+    loadSavedMeals();
+  }, [loadSavedMeals]);
 
   useEffect(() => {
     if (
@@ -199,10 +204,17 @@ function FoodPageInner() {
   useEffect(() => {
     if (!showAddFood) return;
     setSearchedExternal(false);
-    fetch(`/api/foods?q=${encodeURIComponent(searchQuery)}`)
-      .then((r) => r.json())
-      .then((d) => setLocalResults(d.local || []))
-      .catch(() => {});
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/foods?q=${encodeURIComponent(searchQuery)}`, { signal: controller.signal })
+        .then((r) => r.json())
+        .then((d) => setLocalResults(d.local || []))
+        .catch(() => {});
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [showAddFood, searchQuery]);
 
   useEffect(() => {
@@ -379,7 +391,10 @@ function FoodPageInner() {
           brand: selectedFood.brand,
           barcode: selectedFood.barcode,
           source:
-            selectedFood.source === "off" || selectedFood.source === "usda"
+            selectedFood.source === "off" ||
+            selectedFood.source === "nordic" ||
+            selectedFood.source === "skaupat" ||
+            selectedFood.source === "usda"
               ? selectedFood.source
               : "custom",
           servingSizeG: selectedFood.servingSizeG || 100,
@@ -492,7 +507,7 @@ function FoodPageInner() {
     setSmItems([]);
     setShowNewSavedMeal(false);
     flash("Saved meal created.");
-    loadData(date);
+    loadSavedMeals();
   }
 
   async function handleBarcodeDetected(barcode: string) {
@@ -569,6 +584,13 @@ function FoodPageInner() {
     <AppShell
       title="Nutrition"
       subtitle={formatDisplayDate(date)}
+      hideBottomNav={
+        showAddFood ||
+        Boolean(openMealGroupId) ||
+        showNewSavedMeal ||
+        showBarcode ||
+        geminiState.open
+      }
       onQuickAdd={() => {
         setAddFoodMode("search");
         setAddedInModalCount(0);
@@ -826,7 +848,6 @@ function FoodPageInner() {
           {categoriesOrder.map((cat) => {
             const items = nutrientStatuses.filter((n) => n.category === cat);
             if (items.length === 0) return null;
-            const catalogByKey = new Map(NUTRIENT_CATALOG.map((c) => [c.key, c]));
             return (
               <section key={cat} className="bento-card p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -979,7 +1000,7 @@ function FoodPageInner() {
                             Adds per 1 {n.unit}:{" "}
                             {contribEntries
                               .map(([k, v]) => {
-                                const def = catalogByKey.get(k);
+                                const def = CATALOG_BY_KEY.get(k);
                                 return `${def?.name || k} +${v} ${def?.unit || ""}`;
                               })
                               .join(" • ")}
@@ -1076,7 +1097,7 @@ function FoodPageInner() {
                   <button
                     onClick={async () => {
                       await fetch(`/api/saved-meals?id=${m.id}`, { method: "DELETE" });
-                      loadData(date);
+                      loadSavedMeals();
                     }}
                     aria-label="Delete saved meal"
                     className="w-9 h-9 rounded-xl surface-pill flex items-center justify-center"
@@ -1941,7 +1962,7 @@ function FoodPageInner() {
 
                   {externalResults.length > 0 && (
                     <div className="text-[11px] font-bold pt-2" style={{ color: "var(--muted)" }}>
-                      Open Food Facts &amp; USDA Results (per 100g)
+                      Nordic DB &amp; Finnish Web Results (per 100g)
                     </div>
                   )}
                   {externalResults.map((f) => (
@@ -1957,7 +1978,13 @@ function FoodPageInner() {
                         <div className="font-semibold truncate">{f.name}</div>
                         <div className="text-[11px]" style={{ color: "var(--muted)" }}>
                           {f.brand ? `${f.brand} • ` : ""}
-                          {f.source === "off" ? "Open Food Facts" : "USDA"}
+                          {f.source === "nordic"
+                            ? "Nordic DB"
+                            : f.source === "skaupat"
+                            ? "S-Kaupat"
+                            : f.source === "off"
+                            ? "Open Food Facts"
+                            : "USDA"}
                         </div>
                       </div>
                       <span className="tabular-nums shrink-0">
@@ -2066,7 +2093,9 @@ function FoodPageInner() {
                         (selectedFood.nutrientsPer100g[n.key] ?? 0) > 0
                     );
                     const isExternalBasic =
-                      (selectedFood.source === "off" || selectedFood.source === "usda") &&
+                      (selectedFood.source === "off" ||
+                        selectedFood.source === "skaupat" ||
+                        selectedFood.source === "usda") &&
                       !hasNonSodiumMicro;
                     const basicBadge = isExternalBasic ? (
                       <div

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseNutrientsJson } from "@/lib/nutrients";
-import { lookupOpenFoodFactsBarcodeDetailed } from "@/lib/food-apis";
+import {
+  lookupOpenFoodFactsBarcodeDetailed,
+  lookupSKaupatBarcode,
+} from "@/lib/food-apis";
 
 export async function GET(
   _req: NextRequest,
@@ -26,8 +29,46 @@ export async function GET(
     });
   }
 
-  // 2. Check Open Food Facts (with retry & explicit rate-limit/error reporting)
-  const offResult = await lookupOpenFoodFactsBarcodeDetailed(barcode);
+  // 2. Check S-Kaupat (Finland) and Open Food Facts in parallel
+  const [skaupat, offResult] = await Promise.all([
+    lookupSKaupatBarcode(barcode),
+    lookupOpenFoodFactsBarcodeDetailed(barcode),
+  ]);
+
+  if (skaupat && !skaupat.hasEmptyNutriments) {
+    const mergedNutrients = { ...skaupat.nutrientsPer100g };
+    let servingSizeG = skaupat.servingSizeG;
+    let servingLabel = skaupat.servingLabel;
+
+    if (offResult.status === "found") {
+      for (const [k, v] of Object.entries(offResult.food.nutrientsPer100g)) {
+        if (mergedNutrients[k] === undefined && v !== undefined) {
+          mergedNutrients[k] = v;
+        }
+      }
+      if (
+        skaupat.servingSizeG === 100 &&
+        offResult.food.servingSizeG > 0 &&
+        offResult.food.servingSizeG !== 100
+      ) {
+        servingSizeG = offResult.food.servingSizeG;
+        servingLabel = offResult.food.servingLabel;
+      }
+    }
+
+    return NextResponse.json({
+      found: true,
+      source: "skaupat",
+      food: {
+        ...skaupat,
+        servingSizeG,
+        servingLabel,
+        nutrientsPer100g: mergedNutrients,
+        hasEmptyNutriments: Object.keys(mergedNutrients).length === 0,
+      },
+    });
+  }
+
   if (offResult.status === "found") {
     return NextResponse.json({
       found: true,
@@ -35,6 +76,15 @@ export async function GET(
       food: offResult.food,
     });
   }
+
+  if (skaupat) {
+    return NextResponse.json({
+      found: true,
+      source: "skaupat",
+      food: skaupat,
+    });
+  }
+
   if (offResult.status === "rate_limited") {
     return NextResponse.json(
       {
@@ -62,6 +112,7 @@ export async function GET(
   return NextResponse.json({
     found: false,
     barcode,
-    message: "Barcode not found locally or in Open Food Facts. Try Gemini lookup or label photo scan.",
+    message:
+      "Barcode not found locally, in S-Kaupat, or in Open Food Facts. Try Gemini lookup or label photo scan.",
   });
 }

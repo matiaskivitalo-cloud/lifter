@@ -49,7 +49,14 @@ export async function POST(req: NextRequest) {
       targetGroups.length > 0
         ? Math.max(...targetGroups.map((g) => g.sortOrder)) + 1
         : 0;
-    let copiedEntries = 0;
+    const allNewEntries: Array<{
+      mealGroupId: string;
+      date: string;
+      foodItemId: string | null;
+      customName: string;
+      grams: number;
+      nutrientsJson: string;
+    }> = [];
 
     for (const pg of nonEmptyPrevGroups) {
       const key = pg.name.trim().toLowerCase();
@@ -64,18 +71,22 @@ export async function POST(req: NextRequest) {
         });
         targetByName.set(key, destGroup);
       }
-      await prisma.foodLogEntry.createMany({
-        data: pg.entries.map((e) => ({
+      for (const e of pg.entries) {
+        allNewEntries.push({
           mealGroupId: destGroup.id,
           date: targetDate,
           foodItemId: e.foodItemId,
           customName: e.customName,
           grams: e.grams,
           nutrientsJson: e.nutrientsJson,
-        })),
-      });
-      copiedEntries += pg.entries.length;
+        });
+      }
     }
+
+    if (allNewEntries.length > 0) {
+      await prisma.foodLogEntry.createMany({ data: allNewEntries });
+    }
+    const copiedEntries = allNewEntries.length;
 
     return NextResponse.json({
       copiedGroups: nonEmptyPrevGroups.length,

@@ -64,7 +64,3 @@ export const healthSyncPayloadSchema = z.object({
     treatZeroAsMissing: true,
   }),
 });
-
-export function parseHealthSyncPayload(body: unknown) {
-  return healthSyncPayloadSchema.safeParse(body);
-}

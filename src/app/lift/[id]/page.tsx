@@ -90,7 +90,9 @@ export default function LiveWorkoutPage() {
     if (res.ok) {
       const json = await res.json();
       setSession(json.session);
-      setPreviousMap(json.previousByExercise || {});
+      if (json.previousByExercise !== undefined) {
+        setPreviousMap(json.previousByExercise || {});
+      }
       if (json.session) {
         setHistoryName(json.session.name || "");
         setHistoryDate((json.session.completedAt || json.session.startedAt || "").slice(0, 10));

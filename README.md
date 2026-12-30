@@ -34,8 +34,10 @@ Designed around a single-file portable SQLite database (`./data/lifter.db`) and 
   - Clickable meal cards with full **Meal Detail** sheet (foods + inline gram editing + per-meal micronutrient breakdown)
   - **149 seeded bilingual EN/FI foods** with umlaut-insensitive search (e.g., `ruisleipa` matches `Ruisleipä`)
   - **Create Custom Food** with all tracked micronutrients (searchable, collapsible categories, `Salt → Sodium` hint, decimal comma support) and an **in-form camera barcode scanner**
-  - **Local-First Barcode Lookup:** Checks your local SQLite `FoodItem` table first (custom scanned barcodes work instantly offline), then **Open Food Facts** (with retry & clear status handling), then **Gemini AI** or 1-tap **Create Custom Food Manually** with the scanned barcode pre-filled
-  - **Gemini AI** ingredient auto-fill, nutrition label photo scan (preserves scanned barcode), and plated meal photo estimator (always editable before saving)
+  - **Local-First Barcode Lookup:** Checks your local SQLite `FoodItem` table first (custom scanned barcodes work instantly offline), then queries **S-Kaupat** (`s-kaupat.fi`) and **Open Food Facts** in parallel (parsing Finnish labels, decimal commas, fortified vitamins/minerals, and merging missing fields/serving sizes), then **Gemini AI** or 1-tap **Create Custom Food Manually** with the scanned barcode pre-filled
+  - **Nordic Food Composition Search:** Replaces USDA with Norway's official **Matvaretabellen** database (2,121 NNR-aligned Nordic foods with ~40+ macros/micros, cached in memory with FI→EN food search translation) plus **Finland-first Open Food Facts** (`search.openfoodfacts.org`) — no API keys required
+  - **iPhone Keyboard-Aware Bottom Nav:** Automatically hides the bottom navigation bar and floating `+` button when modals or the iOS software keyboard are open so nothing blocks **Done** or **Add** actions
+  - **Gemini AI** ingredient auto-fill (Fineli / NNR 2023 reference), nutrition label photo scan (preserves scanned barcode), and plated meal photo estimator (always editable before saving)
 - **Workouts & Progressive Overload**
   - Pre-loaded **41-exercise library** with theme-adaptive SVG diagrams, search filter, and custom photo uploads
   - Reusable workout templates, live session logger with pre-filled weights from your last same workout, instant set deletion, and **mid-workout exercise swap** (does not alter your template)
@@ -45,7 +47,8 @@ Designed around a single-file portable SQLite database (`./data/lifter.db`) and 
   - **Stepped Historical Goal Lines** — changing your calorie or step goal only affects dates from that day forward
   - Graphs for **Strength Progress** (Est. 1RM, Heaviest Set, Volume), **Body Weight & 7d Trend**, **Calories vs. Goal**, **Adaptive TDEE**, **Daily Watch Burn**, **Daily Steps**, **Sleep Duration**, and **Resting Heart Rate**
   - Authenticated webhook (`POST /api/sync/health`) for **iPhone Shortcuts** (bridges Garmin Connect → Apple Health → LIFTER)
-- **Local-First Privacy & Backups**
+- **Local-First Privacy, Speed & Backups**
+  - SQLite WAL mode with scoped API queries (`?scope=nutrition`), parallelized DB lookups, and debounced search
   - Single-user password login with HMAC-SHA256 session cookies
   - One-tap **JSON** and **CSV** backup export from Settings
 
@@ -178,8 +181,9 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for full details and laptop → des
 | `SESSION_SECRET` | *(change this)* | Secret for HMAC-SHA256 session cookies (`openssl rand -hex 32`). |
 | `GEMINI_API_KEY` | `""` | Optional — from [Google AI Studio](https://aistudio.google.com/). Enables AI ingredient lookup, label photo scan, and meal photo estimation. |
 | `GEMINI_MODEL` | `gemini-helium` | Gemini model ID used for AI features. |
-| `USDA_API_KEY` | `DEMO_KEY` | USDA FoodData Central key (`DEMO_KEY` works for light personal searches). |
 | `HEALTH_SYNC_TOKEN` | *(change this)* | Bearer token for the Apple Health iOS Shortcut webhook (`POST /api/sync/health`). Can also be regenerated inside **Settings**. |
+
+> **No API keys needed for food databases:** Nordic DB (Matvaretabellen), live S-Kaupat barcode lookup, and Finland-first Open Food Facts all work out of the box with zero configuration.
 
 > **Security:** `.env`, `data/*.db`, and `data/uploads/` are all gitignored — never commit your secrets or personal database.
 
@@ -201,7 +205,7 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for full details and laptop → des
 | `npm run start` | Start production server on `0.0.0.0:3000` |
 | `npm run db:push` | Sync Prisma schema to `./data/lifter.db` |
 | `npm run db:seed` | Seed NNR 2023 RDIs, 149 bilingual foods, 41 exercises & templates (idempotent) |
-| `npm test` | Run unit tests (`src/lib/__tests__/*.test.ts` — 32 tests) |
+| `npm test` | Run unit tests (`src/lib/__tests__/*.test.ts` — 39 tests) |
 | `npx tsc --noEmit` | Run TypeScript type check |
 
 ---

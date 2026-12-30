@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import {
@@ -81,25 +81,39 @@ export default function StatsPage() {
   const [editingWeightId, setEditingWeightId] = useState<string | null>(null);
   const [editingWeightVal, setEditingWeightVal] = useState("");
   const [toast, setToast] = useState<{ message: string; onUndo?: () => void }>({ message: "" });
+  const skipNextExerciseFetchRef = useRef(false);
 
-  const load = useCallback(async (r: number, exId: string) => {
+  const loadAnalytics = useCallback(async (r: number, exId: string) => {
     const url = `/api/analytics?range=${r}${exId ? `&exerciseId=${encodeURIComponent(exId)}` : ""}`;
-    const [aRes, wRes] = await Promise.all([fetch(url), fetch("/api/weight")]);
+    const aRes = await fetch(url);
     if (aRes.ok) {
       const json: AnalyticsData = await aRes.json();
       setData(json);
       if (!exId && json.selectedExerciseId) {
+        skipNextExerciseFetchRef.current = true;
         setExerciseId(json.selectedExerciseId);
       }
     }
+  }, []);
+
+  const loadWeightLogs = useCallback(async () => {
+    const wRes = await fetch("/api/weight");
     if (wRes.ok) {
       setWeightLogs((await wRes.json()).logs || []);
     }
   }, []);
 
   useEffect(() => {
-    load(range, exerciseId);
-  }, [range, exerciseId, load]);
+    if (skipNextExerciseFetchRef.current) {
+      skipNextExerciseFetchRef.current = false;
+      return;
+    }
+    loadAnalytics(range, exerciseId);
+  }, [range, exerciseId, loadAnalytics]);
+
+  useEffect(() => {
+    loadWeightLogs();
+  }, [loadWeightLogs]);
 
   function flash(message: string, onUndo?: () => void) {
     setToast({ message, onUndo });
@@ -121,12 +135,14 @@ export default function StatsPage() {
     });
     setEditingWeightId(null);
     flash(`Updated ${formatDisplayDate(row.date)} to ${val.toFixed(1)} kg`);
-    load(range, exerciseId);
+    loadAnalytics(range, exerciseId);
+    loadWeightLogs();
   }
 
   async function deleteWeight(row: WeightRow) {
     await fetch(`/api/weight?id=${row.id}`, { method: "DELETE" });
-    load(range, exerciseId);
+    loadAnalytics(range, exerciseId);
+    loadWeightLogs();
     flash(`Deleted weigh-in (${formatDisplayDate(row.date)})`, async () => {
       await fetch("/api/weight", {
         method: "POST",
@@ -134,7 +150,8 @@ export default function StatsPage() {
         body: JSON.stringify({ date: row.date, weightKg: row.weightKg }),
       });
       setToast({ message: "" });
-      load(range, exerciseId);
+      loadAnalytics(range, exerciseId);
+      loadWeightLogs();
     });
   }
 
@@ -200,22 +217,24 @@ export default function StatsPage() {
       ? Math.round(rhrSeries.reduce((s, d) => s + d.value, 0) / rhrSeries.length)
       : null;
 
-  const loggedIdSet = new Set(data?.loggedExerciseIds || []);
-  const exerciseOptions = (data?.exercises || [])
-    .filter((ex) => ex.id && ex.name)
-    .slice()
-    .sort((a, b) => {
-      const aLogged = loggedIdSet.has(a.id) ? 0 : 1;
-      const bLogged = loggedIdSet.has(b.id) ? 0 : 1;
-      if (aLogged !== bLogged) return aLogged - bLogged;
-      return a.name.localeCompare(b.name);
-    })
-    .map((ex) => ({
-      value: ex.id,
-      label: ex.name,
-      sublabel: ex.primaryMuscle,
-      badge: loggedIdSet.has(ex.id) ? "Logged" : undefined,
-    }));
+  const exerciseOptions = useMemo(() => {
+    const loggedIdSet = new Set(data?.loggedExerciseIds || []);
+    return (data?.exercises || [])
+      .filter((ex) => ex.id && ex.name)
+      .slice()
+      .sort((a, b) => {
+        const aLogged = loggedIdSet.has(a.id) ? 0 : 1;
+        const bLogged = loggedIdSet.has(b.id) ? 0 : 1;
+        if (aLogged !== bLogged) return aLogged - bLogged;
+        return a.name.localeCompare(b.name);
+      })
+      .map((ex) => ({
+        value: ex.id,
+        label: ex.name,
+        sublabel: ex.primaryMuscle,
+        badge: loggedIdSet.has(ex.id) ? "Logged" : undefined,
+      }));
+  }, [data?.exercises, data?.loggedExerciseIds]);
 
   return (
     <AppShell

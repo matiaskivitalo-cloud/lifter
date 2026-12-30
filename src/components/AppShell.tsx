@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -30,6 +30,7 @@ interface AppShellProps {
   backLabel?: string;
   rightSlot?: React.ReactNode;
   hideSettingsButton?: boolean;
+  hideBottomNav?: boolean;
   onQuickAdd?: () => void;
   onQuickWeigh?: () => void;
   onQuickActionDone?: () => void;
@@ -43,6 +44,7 @@ export function AppShell({
   backLabel,
   rightSlot,
   hideSettingsButton = false,
+  hideBottomNav = false,
   onQuickAdd,
   onQuickWeigh,
   onQuickActionDone,
@@ -53,6 +55,39 @@ export function AppShell({
   const { theme, toggleTheme } = useTheme();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [shellToast, setShellToast] = useState("");
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const isEditable = (el: Element | null) =>
+      el instanceof HTMLInputElement ||
+      el instanceof HTMLTextAreaElement ||
+      (el instanceof HTMLElement && el.isContentEditable);
+
+    const updateKeyboardState = () => {
+      const vv = window.visualViewport;
+      if (isEditable(document.activeElement) && vv && vv.height < window.innerHeight * 0.78) {
+        setKeyboardOpen(true);
+      } else {
+        setKeyboardOpen(false);
+      }
+    };
+
+    const onFocusIn = () => {
+      setTimeout(updateKeyboardState, 80);
+    };
+    const onFocusOut = () => {
+      setTimeout(updateKeyboardState, 80);
+    };
+
+    window.visualViewport?.addEventListener("resize", updateKeyboardState);
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      window.visualViewport?.removeEventListener("resize", updateKeyboardState);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -130,9 +165,10 @@ export function AppShell({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 px-4 pt-4 pb-28 space-y-3.5">{children}</main>
+      <main className={`flex-1 px-4 pt-4 space-y-3.5 ${hideBottomNav ? "pb-8" : "pb-28"}`}>{children}</main>
 
       {/* 5-Tab Bottom Navigation Bar (Layout 1: Bento Hub + Tab Bar) */}
+      {!hideBottomNav && !keyboardOpen && (
       <nav
         className="fixed bottom-0 left-0 right-0 z-40 border-t safe-bottom backdrop-blur-md"
         style={{
@@ -192,6 +228,7 @@ export function AppShell({
           </Link>
         </div>
       </nav>
+      )}
 
       {/* Unified Quick Action Bottom Sheet (identical across every tab) */}
       {sheetOpen && (

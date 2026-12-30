@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { calculateWeeklyMuscleVolume } from "@/lib/analytics";
 
 const startSchema = z.object({
   templateId: z.string().optional().nullable(),
@@ -40,7 +41,9 @@ export async function GET() {
     };
   });
 
-  return NextResponse.json({ sessions: enriched });
+  const weeklyMuscleVolume = calculateWeeklyMuscleVolume(sessions);
+
+  return NextResponse.json({ sessions: enriched, weeklyMuscleVolume });
 }
 
 export async function POST(req: NextRequest) {
@@ -88,24 +91,34 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Fallback: if an exercise wasn't in the last same session, look up any completed session
-      for (const te of template.exercises) {
-        if (prevMap.has(te.exerciseId)) continue;
-        const lastSe = await prisma.workoutSessionExercise.findFirst({
-          where: {
-            exerciseId: te.exerciseId,
-            session: { status: "completed" },
-          },
-          orderBy: { session: { completedAt: "desc" } },
-          include: { sets: { orderBy: { setNumber: "asc" } } },
-        });
-        if (lastSe && lastSe.sets.length > 0) {
-          const completed = lastSe.sets.filter((s) => s.isCompleted);
-          const sourceSets = completed.length > 0 ? completed : lastSe.sets;
-          prevMap.set(
-            te.exerciseId,
-            sourceSets.map((s) => ({ weightKg: s.weightKg, reps: s.reps }))
-          );
+      // Fallback: if an exercise wasn't in the last same session, look up any completed session in parallel
+      const missingIds = template.exercises
+        .map((te) => te.exerciseId)
+        .filter((id) => !prevMap.has(id));
+      const uniqueMissingIds = [...new Set(missingIds)];
+      if (uniqueMissingIds.length > 0) {
+        const fallbackResults = await Promise.all(
+          uniqueMissingIds.map(async (exerciseId) => {
+            const lastSe = await prisma.workoutSessionExercise.findFirst({
+              where: {
+                exerciseId,
+                session: { status: "completed" },
+              },
+              orderBy: { session: { completedAt: "desc" } },
+              include: { sets: { orderBy: { setNumber: "asc" } } },
+            });
+            return { exerciseId, lastSe };
+          })
+        );
+        for (const { exerciseId, lastSe } of fallbackResults) {
+          if (lastSe && lastSe.sets.length > 0) {
+            const completed = lastSe.sets.filter((s) => s.isCompleted);
+            const sourceSets = completed.length > 0 ? completed : lastSe.sets;
+            prevMap.set(
+              exerciseId,
+              sourceSets.map((s) => ({ weightKg: s.weightKg, reps: s.reps }))
+            );
+          }
         }
       }
 

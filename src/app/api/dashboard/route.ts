@@ -13,6 +13,7 @@ import {
   calculateMovingAverage,
   calculateTrackingStreak,
   calculateWeeklyMuscleVolume,
+  getIsoWeekStart,
   resolveGoalForDate,
 } from "@/lib/analytics";
 import { ensureDefaultMealGroups } from "@/lib/meals";
@@ -20,24 +21,10 @@ import { ensureDefaultMealGroups } from "@/lib/meals";
 export async function GET(req: NextRequest) {
   try {
     const date = req.nextUrl.searchParams.get("date") || todayIsoDate();
-    await ensureDefaultMealGroups(date);
+    const nutritionOnly = req.nextUrl.searchParams.get("scope") === "nutrition";
 
-    const [
-      profile,
-      goalHistory,
-      targets,
-      mealGroups,
-      quickLogs,
-      weightLogs,
-      healthMetric,
-      activeSession,
-      templates,
-      recentCompletedSessions,
-      foodDates,
-      quickLogDates,
-      allWeightDates,
-      allCompletedWorkoutDates,
-    ] = await Promise.all([
+    // Core nutrition queries (always needed)
+    const [profile, goalHistory, targets, initialMealGroups, quickLogs] = await Promise.all([
       prisma.userProfile.findUnique({
         where: { id: "default" },
         select: {
@@ -63,62 +50,29 @@ export async function GET(req: NextRequest) {
         where: { date },
         orderBy: { createdAt: "desc" },
       }),
-      prisma.bodyWeightLog.findMany({
-        where: { date: { lte: date } },
-        orderBy: { date: "desc" },
-        take: 30,
-      }),
-      prisma.healthMetricLog.findUnique({ where: { date } }),
-      prisma.workoutSession.findFirst({
-        where: { status: "active" },
-        orderBy: { startedAt: "desc" },
-        include: {
-          exercises: {
-            include: { exercise: true, sets: true },
-            orderBy: { sortOrder: "asc" },
-          },
-        },
-      }),
-      prisma.workoutTemplate.findMany({
-        orderBy: { createdAt: "asc" },
-        include: { _count: { select: { exercises: true } } },
-      }),
-      prisma.workoutSession.findMany({
-        where: { status: "completed" },
-        orderBy: { completedAt: "desc" },
-        take: 40,
-        include: {
-          exercises: {
-            include: {
-              exercise: {
-                select: { primaryMuscle: true, secondaryMusclesJson: true },
-              },
-              sets: { select: { isCompleted: true } },
-            },
-          },
-        },
-      }),
-      prisma.foodLogEntry.findMany({ distinct: ["date"], select: { date: true } }),
-      prisma.quickLogEntry.findMany({ distinct: ["date"], select: { date: true } }),
-      prisma.bodyWeightLog.findMany({ select: { date: true } }),
-      prisma.workoutSession.findMany({
-        where: { status: "completed", completedAt: { not: null } },
-        select: { completedAt: true },
-      }),
     ]);
 
-    const trackedDateSet = new Set<string>();
-    for (const r of foodDates) trackedDateSet.add(r.date);
-    for (const r of quickLogDates) trackedDateSet.add(r.date);
-    for (const r of allWeightDates) trackedDateSet.add(r.date);
-    for (const r of allCompletedWorkoutDates) {
-      if (r.completedAt) trackedDateSet.add(r.completedAt.toISOString().slice(0, 10));
+    let mealGroups = initialMealGroups;
+    if (mealGroups.length === 0) {
+      await ensureDefaultMealGroups(date);
+      mealGroups = await prisma.mealGroup.findMany({
+        where: { date },
+        orderBy: { sortOrder: "asc" },
+        include: { entries: { orderBy: { createdAt: "asc" } } },
+      });
     }
-    const streak = calculateTrackingStreak(trackedDateSet, todayIsoDate());
 
-    const entryMaps = mealGroups.flatMap((g) =>
-      g.entries.map((e) => parseNutrientsJson(e.nutrientsJson))
-    );
+    // Parse each entry's nutrientsJson once and reuse for totals + response payload
+    const entryMaps: Record<string, number>[] = [];
+    const parsedMealGroups = mealGroups.map((g) => ({
+      ...g,
+      entries: g.entries.map((e) => {
+        const nutrients = parseNutrientsJson(e.nutrientsJson);
+        entryMaps.push(nutrients);
+        return { ...e, nutrients };
+      }),
+    }));
+
     const foodTotals = sumNutrients(entryMaps);
     const foodWaterMl = Math.round(foodTotals.water ?? 0);
 
@@ -199,8 +153,104 @@ export async function GET(req: NextRequest) {
     const lowNutrients = nutrientStatuses.filter(
       (n) => n.status === "low" && (n.category === "vitamin" || n.category === "mineral")
     );
-
     const ratios = computeNutrientRatios(totals);
+
+    if (nutritionOnly) {
+      return NextResponse.json({
+        date,
+        totals,
+        hydration: {
+          loggedWaterMl,
+          foodWaterMl,
+          totalWaterMl: Math.round(totals.water ?? 0),
+        },
+        macroGoals,
+        rdiCoveragePct,
+        ulExceeded: ulExceeded.map((n) => ({
+          key: n.key,
+          name: n.name,
+          amount: n.amount,
+          unit: n.unit,
+          upperLimit: n.upperLimit,
+          ulExcess: n.ulExcess,
+        })),
+        lowNutrientsCount: lowNutrients.length,
+        ratios,
+        nutrientStatuses,
+        mealGroups: parsedMealGroups,
+        quickLogs,
+      });
+    }
+
+    // Full Today dashboard queries
+    const weekStart = getIsoWeekStart();
+    const [
+      weightLogs,
+      healthMetric,
+      activeSession,
+      templates,
+      weekCompletedSessions,
+      lastCompleted,
+      foodDates,
+      quickLogDates,
+      allWeightDates,
+      allCompletedWorkoutDates,
+    ] = await Promise.all([
+      prisma.bodyWeightLog.findMany({
+        where: { date: { lte: date } },
+        orderBy: { date: "desc" },
+        take: 30,
+      }),
+      prisma.healthMetricLog.findUnique({ where: { date } }),
+      prisma.workoutSession.findFirst({
+        where: { status: "active" },
+        orderBy: { startedAt: "desc" },
+        include: {
+          exercises: {
+            include: { exercise: true, sets: true },
+            orderBy: { sortOrder: "asc" },
+          },
+        },
+      }),
+      prisma.workoutTemplate.findMany({
+        orderBy: { createdAt: "asc" },
+        include: { _count: { select: { exercises: true } } },
+      }),
+      prisma.workoutSession.findMany({
+        where: { status: "completed", completedAt: { gte: weekStart } },
+        include: {
+          exercises: {
+            include: {
+              exercise: {
+                select: { primaryMuscle: true, secondaryMusclesJson: true },
+              },
+              sets: { select: { isCompleted: true } },
+            },
+          },
+        },
+      }),
+      prisma.workoutSession.findFirst({
+        where: { status: "completed" },
+        orderBy: { completedAt: "desc" },
+        select: { templateId: true, completedAt: true },
+      }),
+      prisma.foodLogEntry.findMany({ distinct: ["date"], select: { date: true } }),
+      prisma.quickLogEntry.findMany({ distinct: ["date"], select: { date: true } }),
+      prisma.bodyWeightLog.findMany({ select: { date: true } }),
+      prisma.workoutSession.findMany({
+        where: { status: "completed", completedAt: { not: null } },
+        select: { completedAt: true },
+      }),
+    ]);
+
+    const trackedDateSet = new Set<string>();
+    for (const r of foodDates) trackedDateSet.add(r.date);
+    for (const r of quickLogDates) trackedDateSet.add(r.date);
+    for (const r of allWeightDates) trackedDateSet.add(r.date);
+    for (const r of allCompletedWorkoutDates) {
+      if (r.completedAt) trackedDateSet.add(r.completedAt.toISOString().slice(0, 10));
+    }
+    const streak = calculateTrackingStreak(trackedDateSet, todayIsoDate());
 
     // Weight trend (last 30 points up to selected date, ascending, with 7-day moving average)
     const weightSeries = calculateMovingAverage(
@@ -215,10 +265,9 @@ export async function GET(req: NextRequest) {
         ? Math.round((latestWeight.avg - weekAgoWeight.avg) * 100) / 100
         : null;
 
-    const weeklyMuscleVolume = calculateWeeklyMuscleVolume(recentCompletedSessions);
+    const weeklyMuscleVolume = calculateWeeklyMuscleVolume(weekCompletedSessions);
 
     // Rotate next template after the most recently completed template workout
-    const lastCompleted = recentCompletedSessions[0] ?? null;
     const completedToday = Boolean(
       lastCompleted?.completedAt &&
         lastCompleted.completedAt.toISOString().slice(0, 10) === date
@@ -253,13 +302,7 @@ export async function GET(req: NextRequest) {
       lowNutrientsCount: lowNutrients.length,
       ratios,
       nutrientStatuses,
-      mealGroups: mealGroups.map((g) => ({
-        ...g,
-        entries: g.entries.map((e) => ({
-          ...e,
-          nutrients: parseNutrientsJson(e.nutrientsJson),
-        })),
-      })),
+      mealGroups: parsedMealGroups,
       quickLogs,
       weight: {
         latest: latestWeight,

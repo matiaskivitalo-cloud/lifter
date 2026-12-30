@@ -70,16 +70,18 @@ function LiftPageInner() {
   const [uploading, setUploading] = useState(false);
 
   const load = useCallback(async () => {
-    const [tRes, sRes, eRes, dRes] = await Promise.all([
+    const [tRes, sRes, eRes] = await Promise.all([
       fetch("/api/templates"),
       fetch("/api/workouts"),
       fetch("/api/exercises"),
-      fetch("/api/dashboard"),
     ]);
     if (tRes.ok) setTemplates((await tRes.json()).templates || []);
-    if (sRes.ok) setSessions((await sRes.json()).sessions || []);
+    if (sRes.ok) {
+      const sJson = await sRes.json();
+      setSessions(sJson.sessions || []);
+      setWeeklyVolume(sJson.weeklyMuscleVolume || {});
+    }
     if (eRes.ok) setExercises((await eRes.json()).exercises || []);
-    if (dRes.ok) setWeeklyVolume((await dRes.json()).weeklyMuscleVolume || {});
   }, []);
 
   useEffect(() => {

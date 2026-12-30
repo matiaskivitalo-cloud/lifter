@@ -22,7 +22,13 @@ import {
   calculateWeeklyMuscleVolume,
   resolveGoalForDate,
 } from "../analytics";
-import { mapOffNutriments } from "../food-apis";
+import {
+  mapMatvaretabellenFood,
+  mapOffNutriments,
+  mapSKaupatNutrients,
+  parseSKaupatHtml,
+  translateFinnishFoodQuery,
+} from "../food-apis";
 import { healthSyncPayloadSchema } from "../health-sync";
 
 describe("Nutrition helpers", () => {
@@ -423,5 +429,149 @@ describe("Apple Health / Garmin sync payload parsing", () => {
   it("rejects truly out-of-range numbers", () => {
     assert.equal(healthSyncPayloadSchema.safeParse({ weightKg: 5 }).success, false);
     assert.equal(healthSyncPayloadSchema.safeParse({ restingHr: 5 }).success, false);
+  });
+});
+
+describe("Nordic DB (Matvaretabellen) & Finnish translation", () => {
+  it("maps Matvaretabellen macros, micros, serving portion, and NaCl fallback", () => {
+    const food = mapMatvaretabellenFood({
+      foodId: "04.220",
+      foodName: "Salmon, farmed, raw",
+      calories: { quantity: 223, unit: "kcal" },
+      portions: [
+        { portionName: "fillet", quantity: 125, unit: "g" },
+      ],
+      constituents: [
+        { nutrientId: "Protein", quantity: 20.1, unit: "g" },
+        { nutrientId: "Karbo", quantity: 0, unit: "g" },
+        { nutrientId: "Fett", quantity: 15.8, unit: "g" },
+        { nutrientId: "Mettet", quantity: 2.5, unit: "g" },
+        { nutrientId: "Omega-3", quantity: 2.3, unit: "g" },
+        { nutrientId: "Omega-6", quantity: 2.54, unit: "g" },
+        { nutrientId: "Vann", quantity: 62.5, unit: "g" },
+        { nutrientId: "Vit D", quantity: 7, unit: "µg" },
+        { nutrientId: "Vit B12", quantity: 5.3, unit: "µg" },
+        { nutrientId: "Vit E", quantity: 2.1, unit: "mg-ATE" },
+        { nutrientId: "Se", quantity: 19, unit: "µg" },
+        { nutrientId: "I", quantity: 12, unit: "µg" },
+        { nutrientId: "NaCl", quantity: 0.1, unit: "g" },
+        { nutrientId: "Fe", quantity: 0, unit: "mg" },
+      ],
+    });
+    assert.ok(food);
+    assert.equal(food.externalId, "nordic:04.220");
+    assert.equal(food.source, "nordic");
+    assert.equal(food.servingSizeG, 125);
+    assert.equal(food.servingLabel, "fillet (125g)");
+    assert.equal(food.nutrientsPer100g.calories, 223);
+    assert.equal(food.nutrientsPer100g.protein, 20.1);
+    assert.equal(food.nutrientsPer100g.carbs, 0);
+    assert.equal(food.nutrientsPer100g.omega3, 2.3);
+    assert.equal(food.nutrientsPer100g.omega6, 2.54);
+    assert.equal(food.nutrientsPer100g.water, 62.5);
+    assert.equal(food.nutrientsPer100g.vitaminD, 7);
+    assert.equal(food.nutrientsPer100g.vitaminB12, 5.3);
+    assert.equal(food.nutrientsPer100g.vitaminE, 2.1);
+    assert.equal(food.nutrientsPer100g.selenium, 19);
+    assert.equal(food.nutrientsPer100g.iodine, 12);
+    assert.equal(food.nutrientsPer100g.sodium, 39.34);
+    assert.equal(food.nutrientsPer100g.iron, undefined);
+  });
+
+  it("translates common Finnish food terms to English Nordic equivalents", () => {
+    assert.ok(translateFinnishFoodQuery("lohi").includes("salmon"));
+    assert.ok(translateFinnishFoodQuery("kananmuna").includes("egg"));
+    assert.ok(translateFinnishFoodQuery("ruisleipä").includes("rye bread"));
+    assert.ok(translateFinnishFoodQuery("maitorahka").includes("quark"));
+  });
+});
+
+describe("S-Kaupat nutrition parsing", () => {
+  it("parses decimal commas, NBSP in kJ/kcal, fortified vitamins, and Natrium priority", () => {
+    const mapped = mapSKaupatNutrients([
+      {
+        referenceQuantity: "100\u00A0g",
+        nutrients: [
+          { name: "Energia", value: "1\u00A0181,1 kJ / 287,7 kcal" },
+          { name: "Rasvaa", value: "10,1 g" },
+          { name: "- josta tyydyttyneitä rasvoja", value: "6 g" },
+          { name: "Hiilihydraattia", value: "40,1 g" },
+          { name: "- josta sokereita", value: "27,7 g" },
+          { name: "Proteiinia", value: "4,8 g" },
+          { name: "Ravintokuitua", value: "1,5 g" },
+          { name: "Suola", value: "0,50 g" },
+          { name: "Natrium", value: "180 mg" },
+          { name: "Kalsium", value: "120 mg" },
+          { name: "Jodi", value: "16 µg" },
+          { name: "Riboflaviini", value: "0,2 mg" },
+          { name: "B12-vitamiini", value: "0,4 µg" },
+          { name: "D-vitamiini", value: "1 µg" },
+        ],
+      },
+    ]);
+    assert.equal(mapped.calories, 287.7);
+    assert.equal(mapped.fat, 10.1);
+    assert.equal(mapped.saturatedFat, 6);
+    assert.equal(mapped.carbs, 40.1);
+    assert.equal(mapped.sugars, 27.7);
+    assert.equal(mapped.protein, 4.8);
+    assert.equal(mapped.fiber, 1.5);
+    assert.equal(mapped.sodium, 180);
+    assert.equal(mapped.calcium, 120);
+    assert.equal(mapped.iodine, 16);
+    assert.equal(mapped.vitaminB2, 0.2);
+    assert.equal(mapped.vitaminB12, 0.4);
+    assert.equal(mapped.vitaminB1, undefined);
+    assert.equal(mapped.vitaminD, 1);
+  });
+
+  it("scales non-100g reference quantities and extracts product from __NEXT_DATA__", () => {
+    const scaled = mapSKaupatNutrients([
+      {
+        referenceQuantity: "50 g",
+        nutrients: [
+          { name: "Energia", value: "150 kcal" },
+          { name: "Proteiinia", value: "12 g" },
+          { name: "Suola", value: "0,5 g" },
+        ],
+      },
+    ]);
+    assert.equal(scaled.calories, 300);
+    assert.equal(scaled.protein, 24);
+    assert.equal(scaled.sodium, 393.4);
+
+    const nextData = {
+      props: {
+        pageProps: {
+          apolloState: {
+            "Product:6413300015058": {
+              ean: "6413300015058",
+              name: "Arla Luomu 1 L rasvaton maito",
+              brandName: "Arla Luomu",
+              productDetails: {
+                nutrients: [
+                  {
+                    referenceQuantity: "100 g",
+                    nutrients: [
+                      { name: "Energia", value: "140 kJ / 33 kcal" },
+                      { name: "Proteiinia", value: "3,5 g" },
+                      { name: "D-vitamiini", value: "1 µg" },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    };
+    const html = `<html><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(nextData)}</script></body></html>`;
+    const parsed = parseSKaupatHtml(html, "6413300015058");
+    assert.ok(parsed);
+    assert.equal(parsed.source, "skaupat");
+    assert.equal(parsed.brand, "Arla Luomu");
+    assert.equal(parsed.nutrientsPer100g.calories, 33);
+    assert.equal(parsed.nutrientsPer100g.protein, 3.5);
+    assert.equal(parsed.nutrientsPer100g.vitaminD, 1);
   });
 });
